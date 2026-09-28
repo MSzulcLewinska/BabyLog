@@ -1,17 +1,21 @@
 import { Palette } from '@/constants/theme';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import type { ComponentProps } from 'react';
 import * as Haptics from 'expo-haptics';
 import { router, type Href } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+type IconName = ComponentProps<typeof MaterialIcons>['name'];
+
 const TABS = [
-  { key: 'index', label: 'Dzisiaj', icon: '🏠' },
-  { key: 'history', label: 'Historia', icon: '🗓️' },
-  { key: 'add', label: '', icon: '+' },
-  { key: 'stats', label: 'Statystyki', icon: '📊' },
-  { key: 'settings', label: 'Ustawienia', icon: '⚙️' },
-] as const;
+  { key: 'index', label: 'Dzisiaj', icon: 'today' },
+  { key: 'history', label: 'Historia', icon: 'calendar-month' },
+  { key: 'add', label: '', icon: 'add' },
+  { key: 'stats', label: 'Statystyki', icon: 'bar-chart' },
+  { key: 'settings', label: 'Ustawienia', icon: 'settings' },
+] as const satisfies readonly { key: string; label: string; icon: IconName }[];
 
 const ICON_BOX = 28;
 
@@ -20,7 +24,17 @@ export function AppTabBar({ state }: BottomTabBarProps) {
   const current = state.routes[state.index]?.name;
 
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+    <View
+      style={[
+        styles.bar,
+        {
+          // Samsung/gesture nav zgłasza niski `bottom` mimo że pasek
+          // systemowy faktycznie nachodzi na nasz. Dajemy minimum 14 px,
+          // żeby przycisk „+" nigdy nie chował się pod navbarem.
+          paddingBottom: Math.max(insets.bottom, 14),
+        },
+      ]}
+    >
       {TABS.map((tab) => {
         const focused = current === tab.key;
 
@@ -37,7 +51,7 @@ export function AppTabBar({ state }: BottomTabBarProps) {
               }}
             >
               <View style={styles.fab}>
-                <Text style={styles.fabText}>+</Text>
+                <MaterialIcons name="add" size={30} color="#FFFFFF" />
               </View>
             </Pressable>
           );
@@ -64,9 +78,11 @@ export function AppTabBar({ state }: BottomTabBarProps) {
             }}
           >
             <View style={styles.iconBox}>
-              <Text style={[styles.icon, focused && styles.iconActive]}>
-                {tab.icon}
-              </Text>
+              <MaterialIcons
+                name={tab.icon}
+                size={23}
+                color={focused ? Palette.greenDark : Palette.textMuted}
+              />
             </View>
             <Text style={[styles.label, focused && styles.labelActive]}>
               {tab.label}
@@ -102,48 +118,35 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 2,
   },
-  icon: {
-    fontSize: 20,
-    lineHeight: ICON_BOX,
-    textAlign: 'center',
-    includeFontPadding: false,
-    opacity: 0.55,
-  },
-  iconActive: {
-    opacity: 1,
-  },
   label: {
     fontSize: 10,
     color: Palette.textMuted,
     fontWeight: '500',
   },
   labelActive: {
-    color: Palette.green,
+    color: Palette.greenDark,
+    fontWeight: '700',
   },
   centerSlot: {
     width: 72,
     alignItems: 'center',
     justifyContent: 'flex-end',
+    // FAB wystaje nad pasek — dajemy mu miejsce, żeby dolna część
+    // przycisku nie chowała się za paskiem nawigacji systemu.
+    paddingBottom: 6,
   },
   fab: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: Palette.green,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -22,
+    marginTop: -20,
     shadowColor: '#000',
     shadowOpacity: 0.18,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
-  },
-  fabText: {
-    color: '#FFFFFF',
-    fontSize: 32,
-    fontWeight: '300',
-    lineHeight: 34,
-    marginTop: -2,
   },
 });

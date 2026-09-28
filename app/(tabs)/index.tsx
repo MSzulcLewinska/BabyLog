@@ -112,12 +112,6 @@ export default function HomeScreen() {
             <View style={styles.headerButtons}>
               <Pressable
                 style={styles.roundButton}
-                onPress={() => router.push('/children' as Href)}
-              >
-                <Text style={styles.childrenIcon}>👶</Text>
-              </Pressable>
-              <Pressable
-                style={styles.roundButton}
                 onPress={() => router.push('/plans' as Href)}
               >
                 <Text style={styles.bellIcon}>🔔</Text>
@@ -272,10 +266,6 @@ const styles = StyleSheet.create({
     borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  childrenIcon: {
-    fontSize: 21,
-    lineHeight: 26,
   },
   bellIcon: {
     fontSize: 22,

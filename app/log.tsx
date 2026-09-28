@@ -15,6 +15,7 @@ import {
   loadEvents,
   loadUser,
   newId,
+  removeEvent,
   updateEvent,
 } from '@/lib/storage';
 import type { Activity, EventKind } from '@/lib/types';
@@ -34,6 +35,15 @@ const DROP_OPTIONS = [
   { id: 'probiotic', label: 'Probiotyk' },
   { id: 'colic', label: 'Krople na kolkę' },
   { id: 'other', label: 'Inne' },
+];
+
+const QUICK_PICKS: { id: string; name: string; icon: string; kind: EventKind }[] = [
+  { id: 'milk', name: 'Mleko', icon: '🍼', kind: 'milk' },
+  { id: 'poop', name: 'Kupa', icon: '💩', kind: 'poop' },
+  { id: 'drops', name: 'Krople', icon: '💧', kind: 'drops' },
+  { id: 'meal', name: 'Posiłek', icon: '🍽️', kind: 'meal' },
+  { id: 'sleep', name: 'Sen', icon: '😴', kind: 'custom' },
+  { id: 'temperature', name: 'Temperatura', icon: '🌡️', kind: 'custom' },
 ];
 
 const FALLBACK: Record<EventKind, Pick<Activity, 'name' | 'icon' | 'unit' | 'color'>> = {
@@ -56,6 +66,10 @@ export default function LogScreen() {
   const kind = (params.kind as EventKind) || 'milk';
   const liveActivities = useLiveData(loadActivities);
   const liveEvents = useLiveData(loadEvents);
+  // Gdy wchodzimy z kalendarza / z listy czynności bez konkretnego `kind`,
+  // nie zakładamy „mleka" — dajemy wybór czynności.
+  const needsKindChoice =
+    !params.eventId && !params.kind && !params.activityId;
   const [time, setTime] = useState(new Date());
   const [endTime, setEndTime] = useState<Date | null>(null);
   const [eventDate, setEventDate] = useState<Date>(() => {
@@ -65,6 +79,15 @@ export default function LogScreen() {
     }
     return new Date();
   });
+  // useState czyta params.date tylko przy pierwszym renderze. Przy powrocie
+  // do tego ekranu z innego dnia (albo po zmianie trasy) trzeba datę
+  // przeliczyć, inaczej wpis trafi do dnia, w którym weszliśmy.
+  useEffect(() => {
+    if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
+      const [y, m, d] = params.date.split('-').map(Number);
+      setEventDate(new Date(y, (m ?? 1) - 1, d));
+    }
+  }, [params.date]);
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [dropKind, setDropKind] = useState(params.dropKind || 'vitamin-d');
@@ -115,11 +138,19 @@ export default function LogScreen() {
 
   const title = useMemo(() => {
     if (editingEvent) return `Edytuj: ${editingEvent.title}`;
+    if (needsKindChoice) return 'Dodaj wpis';
     if (kind === 'milk') return 'Dodaj mleko';
     if (kind === 'poop') return 'Dodaj kupę';
     if (kind === 'drops') return 'Dodaj krople / witaminy';
     return `Dodaj: ${meta.name}`;
-  }, [editingEvent, kind, meta.name]);
+  }, [editingEvent, kind, meta.name, needsKindChoice]);
+
+  const switchActivity = (next: { id: string; kind?: EventKind }) => {
+    const query: string[] = [];
+    if (params.date) query.push(`date=${params.date}`);
+    query.push(`activityId=${encodeURIComponent(next.id)}`);
+    router.replace(`/log?${query.join('&')}` as Href);
+  };
 
   const save = async () => {
     if (kind === 'milk' && !amount.trim()) {
@@ -217,6 +248,47 @@ export default function LogScreen() {
       <BackHeader title={title} />
       <KeyboardAwareForm>
         <View style={styles.content}>
+          {needsKindChoice ? (
+            <>
+              <Text style={styles.pickLabel}>Co chcesz zapisać?</Text>
+              <View style={styles.pickGrid}>
+                {QUICK_PICKS.map((pick) => (
+                  <Pressable
+                    key={pick.id}
+                    style={styles.pickItem}
+                    onPress={() => switchActivity(pick)}
+                    android_ripple={{ color: Palette.greenMuted }}
+                  >
+                    <Text style={styles.pickIcon}>{pick.icon}</Text>
+                    <Text style={styles.pickName}>{pick.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.pickHint}>
+                Możesz też wybrać dowolną czynność z listy:
+              </Text>
+              <View style={styles.options}>
+                {(liveActivities ?? []).map((item) => (
+                  <Pressable
+                    key={item.id}
+                    style={styles.option}
+                    onPress={() => switchActivity(item)}
+                  >
+                    <Text style={styles.optionIcon}>{item.icon}</Text>
+                    <Text style={styles.optionLabel}>{item.name}</Text>
+                    <Text style={styles.chevron}>›</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable
+                style={styles.manageLink}
+                onPress={() => router.push('/activities' as Href)}
+              >
+                <Text style={styles.manageLinkText}>Zarządzaj czynnościami</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
           <FormHero icon={meta.icon} />
 
           {kind === 'drops' && (
@@ -308,12 +380,48 @@ export default function LogScreen() {
 
           <PrimaryButton label="ZAPISZ" onPress={save} />
 
+          {editingEvent && (
+            <Pressable
+              style={styles.deleteButton}
+              onPress={() => {
+                Alert.alert(
+                  'Usunąć wpis?',
+                  `„${editingEvent.title}" zostanie trwale usunięty.`,
+                  [
+                    { text: 'Anuluj', style: 'cancel' },
+                    {
+                      text: 'Usuń',
+                      style: 'destructive',
+                      onPress: () => {
+                        void (async () => {
+                          try {
+                            await removeEvent(editingEvent.id);
+                            router.back();
+                          } catch {
+                            Alert.alert(
+                              'Błąd',
+                              'Nie udało się usunąć wpisu.'
+                            );
+                          }
+                        })();
+                      },
+                    },
+                  ]
+                );
+              }}
+            >
+              <Text style={styles.deleteButtonText}>Usuń ten wpis</Text>
+            </Pressable>
+          )}
+
           <Pressable
             style={styles.manageLink}
             onPress={() => router.push('/activities' as Href)}
           >
             <Text style={styles.manageLinkText}>Zarządzaj czynnościami</Text>
           </Pressable>
+            </>
+          )}
         </View>
       </KeyboardAwareForm>
     </View>
@@ -374,6 +482,65 @@ const styles = StyleSheet.create({
   manageLink: {
     alignItems: 'center',
     marginTop: 18,
+  },
+  pickLabel: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: Palette.text,
+    marginBottom: 12,
+  },
+  pickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 18,
+  },
+  pickItem: {
+    width: '31%',
+    minHeight: 88,
+    backgroundColor: Palette.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  pickIcon: {
+    fontSize: 26,
+    marginBottom: 6,
+  },
+  pickName: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.text,
+    textAlign: 'center',
+  },
+  pickHint: {
+    fontSize: 13,
+    color: Palette.textMuted,
+    marginBottom: 8,
+  },
+  optionIcon: {
+    fontSize: 18,
+    marginRight: 12,
+  },
+  chevron: {
+    fontSize: 18,
+    color: Palette.textMuted,
+  },
+  deleteButton: {
+    marginTop: 12,
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E4B4B4',
+  },
+  deleteButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#B4321F',
   },
   manageLinkText: {
     fontSize: 14,

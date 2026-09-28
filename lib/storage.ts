@@ -1213,16 +1213,19 @@ export async function updateMemberRole(
 }
 
 function mapRoleError(message: string): string {
-  if (message === 'BRAK_UPRAWNIEN') {
+  if (message.includes('BRAK_UPRAWNIEN')) {
     return 'Tylko rodzic (właściciel) może zmieniać role.';
   }
-  if (message === 'NIE_MOZNA_ZMIENIC_OWNERA') {
+  if (message.includes('NIE_MOZNA_ZMIENIC_OWNERA')) {
     return 'Nie można zmienić roli rodzica.';
   }
-  if (message === 'NIE_ZNANY_CZLONEK') {
+  if (message.includes('NIE_ZNANY_CZLONEK')) {
     return 'Nie znaleziono tego członka.';
   }
-  return 'Nie udało się zmienić roli.';
+  if (message.includes('NIEZNANA_ROLA')) {
+    return 'Nieprawidłowa rola.';
+  }
+  return `Nie udało się zmienić roli. (${message})`;
 }
 
 /**
@@ -1678,6 +1681,89 @@ export async function exportAllData(): Promise<string> {
   };
 
   return JSON.stringify(data, null, 2);
+}
+
+/**
+ * Diagnostyka uprawnień: sprawdza wprost w bazie, czy nagłówki sesji
+ * (`x-member-id` / `x-member-secret`) wskazują na wiersz z rolą 'owner'.
+ * Zwraca listę czytelnych wierszy do pokazania w Ustawieniach.
+ */
+export type AccessDiagnostic = {
+  childId: string;
+  deviceId: string;
+  sessionMemberFound: boolean;
+  sessionRole: string | null;
+  ownerCount: number;
+  ownerName: string | null;
+  lines: string[];
+};
+
+export async function diagnoseAccess(): Promise<AccessDiagnostic | null> {
+  const session = await loadSession();
+  if (!session) return null;
+
+  const lines: string[] = [];
+  let sessionRole: string | null = null;
+  let ownerCount = 0;
+  let ownerName: string | null = null;
+
+  const db = getSupabase(session);
+  const { data, error } = await db
+    .from('members')
+    .select('id, name, email, role')
+    .eq('child_id', session.childId);
+
+  const members = (data ?? []) as unknown as {
+    id: string;
+    name: string;
+    email: string | null;
+    role: string;
+  }[];
+
+  if (error) {
+    lines.push(`Błąd odczytu tabeli members: ${error.message}`);
+  }
+
+  const mine = members.find((m) => m.id === session.deviceId);
+  if (mine) {
+    sessionRole = mine.role;
+    lines.push(`Sesja → wiersz "${mine.name}" (${mine.email ?? 'brak e-mail'})`);
+    lines.push(`Rola w Twojej sesji: ${mine.role}`);
+  } else {
+    lines.push('Sesja → NIE MA TAKIEGO WIERZZA w bazie.');
+    lines.push(`Szukany id: ${session.deviceId}`);
+  }
+
+  const owners = members.filter((m) => m.role === 'owner');
+  ownerCount = owners.length;
+  ownerName = owners[0]?.name ?? null;
+  lines.push(`Właścicieli w profilu: ${ownerCount}`);
+  for (const o of owners) {
+    lines.push(`  • ${o.name} (${o.email ?? 'brak e-mail'})`);
+  }
+
+  const myEmail = (await loadUser())?.email?.trim().toLowerCase() ?? '';
+  const byEmail = myEmail
+    ? members.filter((m) => (m.email ?? '').toLowerCase() === myEmail)
+    : [];
+  lines.push(
+    myEmail
+      ? `Wierszy z Twoim e-mailem (${myEmail}): ${byEmail.length}`
+      : 'Brak e-maila w koncie — pomijam to sprawdzenie.'
+  );
+  for (const b of byEmail) {
+    lines.push(`  • ${b.name} — ${b.role}`);
+  }
+
+  return {
+    childId: session.childId,
+    deviceId: session.deviceId,
+    sessionMemberFound: Boolean(mine),
+    sessionRole,
+    ownerCount,
+    ownerName,
+    lines,
+  };
 }
 
 export async function isCurrentUserOwner(): Promise<boolean> {

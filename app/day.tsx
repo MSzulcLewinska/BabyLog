@@ -5,11 +5,11 @@ import { TemperatureChart } from '@/components/temperature-chart';
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
 import { formatLongDate, parseDateKey, toDateKey } from '@/lib/dates';
-import { loadEvents, loadPlans } from '@/lib/storage';
+import { loadEvents, loadPlans, removeEvent } from '@/lib/storage';
 import type { LogEvent, Plan } from '@/lib/types';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -101,6 +101,34 @@ export default function DayScreen() {
             events={dayEvents}
             emptyTitle="Brak zdarzeń"
             emptyText="Ten dzień jest jeszcze pusty"
+            onPressEvent={(event) => {
+              // Wpisy z planu nie da się edytować — są zablokowane.
+              if (event.id.startsWith('plan-')) return;
+              router.push(`/log?eventId=${event.id}` as Href);
+            }}
+            onDeleteEvent={(event) => {
+              if (event.id.startsWith('plan-')) return;
+              Alert.alert(
+                'Usunąć wpis?',
+                `„${event.title.replace('📋 ', '')}" zostanie trwale usunięty.`,
+                [
+                  { text: 'Anuluj', style: 'cancel' },
+                  {
+                    text: 'Usuń',
+                    style: 'destructive',
+                    onPress: () => {
+                      void (async () => {
+                        try {
+                          await removeEvent(event.id);
+                        } catch {
+                          Alert.alert('Błąd', 'Nie udało się usunąć wpisu.');
+                        }
+                      })();
+                    },
+                  },
+                ]
+              );
+            }}
           />
 
           <View style={styles.addWrapper}>

@@ -4,12 +4,17 @@ import { useLiveData } from '@/hooks/use-live-data';
 import { formatChildAge, formatChildAgeWeeks } from '@/lib/dates';
 import {
   deleteAccountData,
+  diagnoseAccess,
   exportAllData,
+  listChildren,
   loadChild,
   loadUser,
   removeChildMember,
   repairMemberRole,
+  switchChild,
   updateMemberRole,
+  type AccessDiagnostic,
+  type ChildSummary,
 } from '@/lib/storage';
 import type { Member } from '@/lib/types';
 import { router, type Href } from 'expo-router';
@@ -33,9 +38,41 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const child = useLiveData(loadChild);
   const user = useLiveData(loadUser);
+  const localChildren = useLiveData(listChildren) ?? [];
   const { signOut } = useAppState();
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [isOwner, setIsOwner] = useState(false);
+  const [diag, setDiag] = useState<AccessDiagnostic | null>(null);
+  const [diagOpen, setDiagOpen] = useState(false);
+
+  const handleDiagnose = () => {
+    void (async () => {
+      try {
+        setDiag(await diagnoseAccess());
+        setDiagOpen(true);
+      } catch (error) {
+        Alert.alert(
+          'Diagnostyka',
+          error instanceof Error ? error.message : 'Nie udało się sprawdzić.'
+        );
+      }
+    })();
+  };
+
+  const others = (localChildren as ChildSummary[]).filter(
+    (item) => !item.isActive
+  );
+
+  const handleSwitchChild = async (target: ChildSummary) => {
+    try {
+      await switchChild(target.childId);
+    } catch {
+      Alert.alert(
+        'Nie udało się przełączyć',
+        'Sprawdź internet i spróbuj ponownie.'
+      );
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -215,6 +252,22 @@ export default function SettingsScreen() {
           <Text style={styles.chevron}>›</Text>
         </Pressable>
 
+        {others.length > 0 && (
+          <>
+            <Text style={styles.sectionLabel}>Pozostałe dzieci</Text>
+            <View style={styles.card}>
+              {others.map((item, index) => (
+                <OtherChildRow
+                  key={item.childId}
+                  child={item}
+                  last={index === others.length - 1}
+                  onPress={() => void handleSwitchChild(item)}
+                />
+              ))}
+            </View>
+          </>
+        )}
+
         <Text style={styles.sectionLabel}>Konto</Text>
         <View style={styles.card}>
           <SettingsRow
@@ -260,6 +313,25 @@ export default function SettingsScreen() {
           })}
         </View>
 
+        <View style={styles.diagBox}>
+          <SettingsRow
+            icon="🔍"
+            label="Sprawdź uprawnienia"
+            sub="Diagnostyka sesji i ról w chmurze"
+            onPress={handleDiagnose}
+            last
+          />
+          {diagOpen && diag && (
+            <View style={styles.diagResult}>
+              {(diag.lines ?? []).map((line, i) => (
+                <Text key={i} style={styles.diagLine}>
+                  {line}
+                </Text>
+              ))}
+            </View>
+          )}
+        </View>
+
         <Text style={styles.sectionLabel}>Dziecko</Text>
         <View style={styles.card}>
           <SettingsRow
@@ -278,11 +350,6 @@ export default function SettingsScreen() {
             label="Lista BLW"
             sub="Produkty do próbowania"
             onPress={() => router.push('/diet' as Href)}
-          />
-          <SettingsRow
-            icon="✏️"
-            label="Edytuj profil dziecka"
-            onPress={() => router.push('/edit-child' as Href)}
             last
           />
         </View>
@@ -351,6 +418,44 @@ function SettingsRow({
       <View style={styles.rowTexts}>
         <Text style={styles.rowLabel}>{label}</Text>
         {sub && <Text style={styles.rowSub}>{sub}</Text>}
+      </View>
+      <Text style={styles.chevron}>›</Text>
+    </Pressable>
+  );
+}
+
+function OtherChildRow({
+  child: item,
+  last,
+  onPress,
+}: {
+  child: ChildSummary;
+  last?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      style={[styles.row, last && styles.lastRow]}
+      onPress={onPress}
+    >
+      {item.photoUri ? (
+        <Image
+          source={{ uri: item.photoUri }}
+          style={styles.smallAvatar}
+          resizeMode="cover"
+        />
+      ) : (
+        <View style={styles.smallAvatar}>
+          <Text style={styles.smallAvatarText}>
+            {item.name.charAt(0).toUpperCase()}
+          </Text>
+        </View>
+      )}
+      <View style={styles.rowTexts}>
+        <Text style={styles.rowLabel}>{item.name}</Text>
+        <Text style={styles.rowSub}>
+          {item.isOwner ? 'Rodzic' : 'Opiekun'}
+        </Text>
       </View>
       <Text style={styles.chevron}>›</Text>
     </Pressable>
@@ -445,6 +550,39 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginTop: 18,
     paddingHorizontal: 4,
+  },
+  diagBox: {
+    backgroundColor: Palette.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    overflow: 'hidden',
+    marginTop: 12,
+  },
+  diagResult: {
+    borderTopWidth: 1,
+    borderTopColor: Palette.border,
+    padding: 14,
+    backgroundColor: Palette.greenSoft,
+  },
+  diagLine: {
+    fontSize: 12,
+    color: Palette.text,
+    lineHeight: 18,
+  },
+  smallAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.greenSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  smallAvatarText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Palette.greenDark,
   },
   profile: {
     flexDirection: 'row',

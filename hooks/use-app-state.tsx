@@ -159,6 +159,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     // Konto jest już na tym urządzeniu (np. po dołączeniu kodem) — tylko
     // podpinamy e-mail do istniejącego profilu.
     if (session || child) {
+      // Ten sam e-mail może już należeć do innego profilu w chmurze.
+      // Nie nadpisujemy wtedy nazwy — konta z jednym e-mailem muszą
+      // mieć jedno imię.
+      if (account.email) {
+        const existing = await accountsByEmail(account.email);
+        if (existing.length > 0) {
+          const known = await loadUser();
+          const knownName = known?.name?.trim();
+          if (knownName) {
+            account.name = knownName;
+          }
+        }
+      }
+
       await saveUser(account);
       setUserName(account.name ?? '');
       setSignedIn(true);

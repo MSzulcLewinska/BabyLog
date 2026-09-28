@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
-  const { signIn } = useAppState();
+  const { signIn, findAccounts } = useAppState();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,6 +30,31 @@ export default function LoginScreen() {
       );
       return;
     }
+
+    // E-mail jest już w bazie? Nie zakładamy wtedy nowego konta —
+    // od razu proponujemy zalogowanie, żeby jeden e-mail = jedno konto.
+    setBusy(true);
+    try {
+      const existing = await findAccounts(trimmedEmail);
+      if (existing.length > 0) {
+        setBusy(false);
+        Alert.alert(
+          'Ten e-mail jest już w bazie',
+          'Konto z tym adresem e-mail już istnieje. Zaloguj się zamiast zakładać nowe — dzięki temu zobaczysz to samo imię i te same dzieci.',
+          [
+            { text: 'Anuluj', style: 'cancel' },
+            {
+              text: 'Zaloguj się',
+              onPress: () => router.replace('/login-email' as Href),
+            },
+          ]
+        );
+        return;
+      }
+    } catch {
+      // brak sieci — przepuszczamy do dalszej weryfikacji
+    }
+
     setBusy(true);
     try {
       await signIn({ name: trimmedName, email: trimmedEmail });
