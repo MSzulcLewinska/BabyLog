@@ -168,7 +168,7 @@ export default function SettingsScreen() {
     const label = isObserver ? 'Opiekun' : 'Obserwator';
     Alert.alert(
       'Zmień rolę',
-      `Zmienić rolę „${member.name}" na ${label}?`,
+      `Zmienić rolę „${member.name}" na ${label}?\n\n[ diagnostyka ]\naktualna rola w bazie: "${member.role}"\nid: ${member.id}\nnowa rola: "${newRole}"`,
       [
         { text: 'Anuluj', style: 'cancel' },
         {
@@ -252,6 +252,27 @@ export default function SettingsScreen() {
           <Text style={styles.chevron}>›</Text>
         </Pressable>
 
+        <View style={styles.card}>
+          <SettingsRow
+            icon="📈"
+            label="Waga i wzrost"
+            sub={[
+              child?.weightKg ? `${child.weightKg} kg` : null,
+              child?.heightCm ? `${child.heightCm} cm` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ') || 'Historia i wykres'}
+            onPress={() => router.push('/growth' as Href)}
+          />
+          <SettingsRow
+            icon="🍎"
+            label="Lista BLW"
+            sub="Produkty do próbowania"
+            onPress={() => router.push('/diet' as Href)}
+            last
+          />
+        </View>
+
         {others.length > 0 && (
           <>
             <Text style={styles.sectionLabel}>Pozostałe dzieci</Text>
@@ -275,12 +296,6 @@ export default function SettingsScreen() {
             label={accountLabel}
             sub="Konto lokalne"
             onPress={() => router.push('/edit-account' as Href)}
-          />
-          <SettingsRow
-            icon="👶"
-            label="Moje dzieci"
-            sub="Przełącz profil lub dodaj kolejne"
-            onPress={() => router.push('/children' as Href)}
           />
           <SettingsRow
             icon="🚪"
@@ -330,28 +345,6 @@ export default function SettingsScreen() {
               ))}
             </View>
           )}
-        </View>
-
-        <Text style={styles.sectionLabel}>Dziecko</Text>
-        <View style={styles.card}>
-          <SettingsRow
-            icon="📈"
-            label="Waga i wzrost"
-            sub={[
-              child?.weightKg ? `${child.weightKg} kg` : null,
-              child?.heightCm ? `${child.heightCm} cm` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ') || 'Historia i wykres'}
-            onPress={() => router.push('/growth' as Href)}
-          />
-          <SettingsRow
-            icon="🍎"
-            label="Lista BLW"
-            sub="Produkty do próbowania"
-            onPress={() => router.push('/diet' as Href)}
-            last
-          />
         </View>
 
         <Text style={styles.sectionLabel}>Udostępnianie</Text>

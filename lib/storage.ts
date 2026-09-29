@@ -1200,13 +1200,25 @@ export async function updateMemberRole(
   newRole: 'member' | 'observer'
 ): Promise<void> {
   const session = await requireSession();
-  const { error } = await clientFor(session).rpc('update_member_role', {
+  const { data, error } = await clientFor(session).rpc('update_member_role', {
     p_member_id: memberId,
     p_new_role: newRole,
   });
 
   if (error) {
-    throw new Error(mapRoleError(error.message));
+    // Surowa odpowiedź bazy — bez mapowania na teksty dla użytkownika.
+    // Mapowanie gubiło informację o tym, co faktycznie nie działa.
+    console.log('[role] error', JSON.stringify({
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+      data,
+      memberId,
+      newRole,
+      sessionMemberId: session.deviceId,
+    }));
+    throw new Error(mapRoleError(`${error.message} ${error.details ?? ''}`));
   }
 
   notifyDataChanged();

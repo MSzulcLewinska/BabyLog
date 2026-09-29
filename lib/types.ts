@@ -57,6 +57,13 @@ export type UserAccount = {
 
 export type ReminderKind = 'auto' | 'custom';
 
+export type PlanReminder = {
+  time: string;
+  subject?: string;
+};
+
+export type RepeatKind = 'once' | 'daily' | 'alternating';
+
 export type Measurement = {
   id: string;
   date: string;
@@ -83,4 +90,7 @@ export type Plan = {
   notificationId?: string;
   seriesId?: string;
   seriesTime?: string;
+  reminders?: PlanReminder[];
+  repeatKind?: RepeatKind;
+  weekdays?: number[];
 };
