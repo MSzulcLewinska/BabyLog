@@ -3,7 +3,7 @@
     "name": "BabyLog",
     "slug": "BabyLog",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "babylog",
     "userInterfaceStyle": "automatic",
@@ -28,6 +28,7 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/with-edge-to-edge-and-resizable",
       [
         "expo-splash-screen",
         {
