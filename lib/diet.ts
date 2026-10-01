@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { notifyDataChanged } from '@/lib/bus';
-import { loadSession } from '@/lib/supabase';
+import { getSupabase, loadSession } from '@/lib/supabase';
 import { newId } from '@/lib/storage';
 
 export type DietStatus = 'given' | 'wait' | null;
@@ -90,6 +90,32 @@ function dietKey(childId: string): string {
   return `babylog_diet_${childId}`;
 }
 
+type DietRow = {
+  id: string;
+  category_id: string;
+  name: string;
+  icon: string;
+  custom: boolean;
+  status: DietStatus;
+};
+
+function rowToDietItem(row: DietRow): DietItem {
+  return {
+    id: row.id,
+    categoryId: row.category_id,
+    name: row.name,
+    icon: row.icon,
+    custom: row.custom,
+    status: row.status ?? null,
+  };
+}
+
+/**
+ * Lista produktów jest w chmurze — dzięki temu status „Dane"
+ * przeżywa odinstalowanie aplikacji i jest widoczny dla drugiego
+ * rodzica. Lokalny AsyncStorage zostaje tylko jako zapas przy
+ * braku sieci.
+ */
 export async function loadDiet(): Promise<DietItem[]> {
   const session = await loadSession();
   if (!session) {
@@ -97,15 +123,40 @@ export async function loadDiet(): Promise<DietItem[]> {
   }
 
   try {
-    const raw = await AsyncStorage.getItem(dietKey(session.childId));
-    const saved = raw ? (JSON.parse(raw) as DietItem[]) : [];
+    const { data, error } = await getSupabase(session)
+      .from('diet_items')
+      .select('*')
+      .eq('child_id', session.childId);
+
+    if (error) throw error;
+
+    const rows = (data ?? []) as DietRow[];
 
     const merged: DietItem[] = PRESET_PRODUCTS.map((preset) => {
+      const match = rows.find((item) => item.id === preset.id);
+      return { ...preset, status: match?.status ?? null };
+    });
+
+    const customs = rows
+      .filter((row) => row.custom)
+      .map(rowToDietItem);
+
+    const result = merged.concat(customs);
+    await persistLocal(session.childId, result);
+    return result;
+  } catch {
+    return readLocal(session.childId);
+  }
+}
+
+async function readLocal(childId: string): Promise<DietItem[]> {
+  try {
+    const raw = await AsyncStorage.getItem(dietKey(childId));
+    const saved = raw ? (JSON.parse(raw) as DietItem[]) : [];
+
+    const merged = PRESET_PRODUCTS.map((preset) => {
       const match = saved.find((item) => item.id === preset.id);
-      return {
-        ...preset,
-        status: match ? match.status : null,
-      };
+      return { ...preset, status: match ? match.status : null };
     });
 
     return merged.concat(saved.filter((item) => item.custom));
@@ -114,10 +165,7 @@ export async function loadDiet(): Promise<DietItem[]> {
   }
 }
 
-async function persist(items: DietItem[]): Promise<void> {
-  const session = await loadSession();
-  if (!session) return;
-
+async function persistLocal(childId: string, items: DietItem[]): Promise<void> {
   const itemsToSave = items
     .filter((item) => item.status !== null || item.custom)
     .map((item) => ({
@@ -129,15 +177,60 @@ async function persist(items: DietItem[]): Promise<void> {
       status: item.status,
     }));
 
-  await AsyncStorage.setItem(dietKey(session.childId), JSON.stringify(itemsToSave));
+  await AsyncStorage.setItem(dietKey(childId), JSON.stringify(itemsToSave));
+}
+
+/**
+ * Jedna pozycja może mieć tylko jeden status, więc zapisujemy tylko
+ * zmienione pola przez upsert — unikamy nadpisywania nazwy i ikony
+ * presetu, której nie znamy w tym miejscu.
+ */
+async function writeRemote(
+  row: { id: string; category_id: string; name: string; icon: string; custom: boolean; status: DietStatus }
+): Promise<void> {
+  const session = await loadSession();
+  if (!session) return;
+
+  const { error } = await getSupabase(session)
+    .from('diet_items')
+    .upsert(
+      {
+        id: row.id,
+        child_id: session.childId,
+        category_id: row.category_id,
+        name: row.name,
+        icon: row.icon,
+        custom: row.custom,
+        status: row.status,
+      },
+      { onConflict: 'id,child_id' }
+    );
+
+  if (error) throw error;
 }
 
 export async function setDietStatus(id: string, status: DietStatus): Promise<void> {
   const items = await loadDiet();
-  const next = items.map((item) =>
-    item.id === id ? { ...item, status: item.status === status ? null : status } : item
+  const item = items.find((entry) => entry.id === id);
+  if (!item) return;
+
+  const nextStatus = item.status === status ? null : status;
+  const next = items.map((entry) =>
+    entry.id === id ? { ...entry, status: nextStatus } : entry
   );
-  await persist(next);
+
+  await writeRemote({
+    id: item.id,
+    category_id: item.categoryId,
+    name: item.name,
+    icon: item.icon,
+    custom: item.custom ?? false,
+    status: nextStatus,
+  });
+
+  const session = await loadSession();
+  if (session) await persistLocal(session.childId, next);
+
   notifyDataChanged();
 }
 
@@ -146,28 +239,49 @@ export async function addDietProduct(
   name: string,
   icon: string
 ): Promise<void> {
-  const items = await loadDiet();
-  await persist([
-    ...items,
-    {
-      id: newId(),
-      categoryId,
-      name: name.trim(),
-      icon,
-      custom: true,
-      status: null,
-    },
-  ]);
+  await writeRemote({
+    id: newId(),
+    category_id: categoryId,
+    name: name.trim(),
+    icon,
+    custom: true,
+    status: null,
+  });
+
   notifyDataChanged();
 }
 
 export async function removeDietProduct(id: string): Promise<void> {
-  const items = await loadDiet();
-  await persist(items.filter((item) => item.id !== id));
+  const session = await loadSession();
+  if (!session) return;
+
+  const { error } = await getSupabase(session)
+    .from('diet_items')
+    .delete()
+    .eq('child_id', session.childId)
+    .eq('id', id);
+
+  if (error) throw error;
+
   notifyDataChanged();
 }
 
 export async function resetDietStatuses(): Promise<void> {
-  await persist([]);
+  const session = await loadSession();
+  if (!session) return;
+
+  const { error } = await getSupabase(session)
+    .from('diet_items')
+    .update({ status: null })
+    .eq('child_id', session.childId);
+
+  if (error) throw error;
+
+  const items = await loadDiet();
+  await persistLocal(
+    session.childId,
+    items.map((item) => ({ ...item, status: null }))
+  );
+
   notifyDataChanged();
 }

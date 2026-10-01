@@ -9,7 +9,8 @@ import {
   type DietItem,
 } from '@/lib/diet';
 import { useLiveData } from '@/hooks/use-live-data';
-import { useState } from 'react';
+import { currentUserRole } from '@/lib/storage';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -25,6 +26,21 @@ const CUSTOM_ICONS = ['🌟', '🍽️', '🍴', '🥜', '🧈', '🍯', '🫐']
 
 export default function DietScreen() {
   const items = useLiveData(loadDiet) ?? [];
+  const [role, setRole] = useState<'owner' | 'member' | 'observer' | null>(
+    null
+  );
+
+  useEffect(() => {
+    let active = true;
+    void currentUserRole().then((value) => {
+      if (active) setRole(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const isObserver = role === 'observer';
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalCategory, setModalCategory] = useState(DIET_CATEGORIES[0].id);
@@ -34,12 +50,27 @@ export default function DietScreen() {
   const byCategory = (categoryId: string) =>
     items.filter((item) => item.categoryId === categoryId);
 
+  const blockObserver = () => {
+    Alert.alert(
+      'Rola obserwatora',
+      'Masz rolę obserwatora — możesz przeglądać listę, ale nie możesz nic dodawać ani zmieniać. Poproś rodzica o zmianę roli.'
+    );
+  };
+
   const toggle = (item: DietItem, status: 'given' | 'wait') => {
+    if (isObserver) {
+      blockObserver();
+      return;
+    }
     void setDietStatus(item.id, status);
   };
 
   const removeCustom = (item: DietItem) => {
     if (!item.custom) return;
+    if (isObserver) {
+      blockObserver();
+      return;
+    }
     Alert.alert(
       'Usunąć produkt?',
       `Usunąć „${item.name}" z listy?`,
@@ -55,6 +86,10 @@ export default function DietScreen() {
   };
 
   const openAddModal = (categoryId: string) => {
+    if (isObserver) {
+      blockObserver();
+      return;
+    }
     setModalCategory(categoryId);
     setNewName('');
     setNewIcon(CUSTOM_ICONS[0]);
@@ -131,10 +166,19 @@ export default function DietScreen() {
       >
         <View style={styles.introCard}>
           <Text style={styles.introText}>
-            Oznacz, które produkty dziecko już dostało (✓ Dane) i które na razie
-            czekają (⏳ Czeka). Możesz też dodać własne produkty.
+            {isObserver
+              ? 'Oznacz, które produkty dziecko już dostało (✓ Dane) i które czekają (⏳ Czeka).'
+              : 'Oznacz, które produkty dziecko już dostało (✓ Dane) i które na razie czekają (⏳ Czeka). Możesz też dodać własne produkty.'}
           </Text>
         </View>
+
+        {isObserver && (
+          <View style={styles.observerBanner}>
+            <Text style={styles.observerBannerText}>
+              👁️ Masz rolę obserwatora — listy możesz oglądać, ale nie zmieniać.
+            </Text>
+          </View>
+        )}
 
         {DIET_CATEGORIES.map((category) => (
           <View key={category.id} style={styles.section}>
@@ -143,12 +187,14 @@ export default function DietScreen() {
             </Text>
             <View style={styles.card}>
               {byCategory(category.id).map(renderProduct)}
-              <Pressable
-                style={styles.addRow}
-                onPress={() => openAddModal(category.id)}
-              >
-                <Text style={styles.addRowText}>＋ Dodaj własny produkt</Text>
-              </Pressable>
+              {!isObserver && (
+                <Pressable
+                  style={styles.addRow}
+                  onPress={() => openAddModal(category.id)}
+                >
+                  <Text style={styles.addRowText}>＋ Dodaj własny produkt</Text>
+                </Pressable>
+              )}
             </View>
           </View>
         ))}
@@ -224,6 +270,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: Palette.textSecondary,
+  },
+  observerBanner: {
+    backgroundColor: '#FFF4E5',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    padding: 14,
+    marginBottom: 18,
+  },
+  observerBannerText: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+    color: '#B45309',
   },
   section: {
     marginBottom: 18,
