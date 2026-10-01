@@ -64,14 +64,21 @@ export default function KeyboardAwareForm({
     });
   }, [keyboardHeight]);
 
+  // Padding ekranu musi się sumować z wysokością klawiatury. Wcześniej
+  // contentContainerStyle był nakładany po paddingu klawiatury i nadpisywał
+  // go własnym paddingBottom, przez co pole wpisywania chowało się pod
+  // klawiaturą, a przycisk pod paskiem gestowym Samsunga.
+  const basePaddingBottom = StyleSheet.flatten(contentContainerStyle ?? {})
+    .paddingBottom as number | undefined;
+
   return (
     <ScrollView
       ref={scrollViewRef}
       style={styles.container}
       contentContainerStyle={[
         styles.scrollContent,
-        { paddingBottom: keyboardHeight + 16 },
         contentContainerStyle,
+        { paddingBottom: (basePaddingBottom ?? 0) + keyboardHeight + 16 },
       ]}
       onContentSizeChange={handleContentSizeChange}
       keyboardShouldPersistTaps="handled"

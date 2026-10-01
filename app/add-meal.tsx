@@ -21,6 +21,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const MEAL_COLOR = '#F59E0B';
 
@@ -44,6 +45,7 @@ function isValidTime(value: string): boolean {
 
 export default function AddMealScreen() {
   const items = useLiveData(loadDiet) ?? [];
+  const insets = useSafeAreaInsets();
 
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [customMode, setCustomMode] = useState(false);
@@ -117,7 +119,16 @@ export default function AddMealScreen() {
   return (
     <View style={styles.screen}>
       <BackHeader title="Dodaj posiłek" />
-      <KeyboardAwareForm contentContainerStyle={styles.content}>
+      <KeyboardAwareForm
+        contentContainerStyle={[
+          styles.content,
+          {
+            // Przycisk „ZAPISZ POSIŁEK" nie może chować się pod paskiem
+            // gestowym Samsunga.
+            paddingBottom: 32 + Math.max(insets.bottom, 14),
+          },
+        ]}
+      >
         <View style={styles.introCard}>
           <Text style={styles.introText}>
             Zaznacz, co dziecko zjadło. Posiłek pojawi się w dzienniku tego

@@ -11,9 +11,11 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function ActivitiesScreen() {
   const activities = useLiveData(loadActivities) ?? [];
+  const insets = useSafeAreaInsets();
 
   const handleDelete = (id: string, name: string) => {
     Alert.alert(
@@ -35,7 +37,14 @@ export default function ActivitiesScreen() {
       <BackHeader title="Moje czynności" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          {
+            // Pasek gestowy Samsunga nachodzi na przycisk „Dodaj czynność",
+            // więc dolny odstęp musi uwzględniać bezpieczny obszar.
+            paddingBottom: 32 + Math.max(insets.bottom, 14),
+          },
+        ]}
       >
         <View style={styles.card}>
           {activities.map((activity, index) => {

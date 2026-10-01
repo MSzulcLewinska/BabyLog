@@ -4,7 +4,6 @@ import { useLiveData } from '@/hooks/use-live-data';
 import { formatChildAge, formatChildAgeWeeks } from '@/lib/dates';
 import {
   deleteAccountData,
-  diagnoseAccess,
   exportAllData,
   listChildren,
   loadChild,
@@ -13,7 +12,6 @@ import {
   repairMemberRole,
   switchChild,
   updateMemberRole,
-  type AccessDiagnostic,
   type ChildSummary,
 } from '@/lib/storage';
 import type { Member } from '@/lib/types';
@@ -42,22 +40,6 @@ export default function SettingsScreen() {
   const { signOut } = useAppState();
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [isOwner, setIsOwner] = useState(false);
-  const [diag, setDiag] = useState<AccessDiagnostic | null>(null);
-  const [diagOpen, setDiagOpen] = useState(false);
-
-  const handleDiagnose = () => {
-    void (async () => {
-      try {
-        setDiag(await diagnoseAccess());
-        setDiagOpen(true);
-      } catch (error) {
-        Alert.alert(
-          'Diagnostyka',
-          error instanceof Error ? error.message : 'Nie udało się sprawdzić.'
-        );
-      }
-    })();
-  };
 
   const others = (localChildren as ChildSummary[]).filter(
     (item) => !item.isActive
@@ -168,7 +150,7 @@ export default function SettingsScreen() {
     const label = isObserver ? 'Opiekun' : 'Obserwator';
     Alert.alert(
       'Zmień rolę',
-      `Zmienić rolę „${member.name}" na ${label}?\n\n[ diagnostyka ]\naktualna rola w bazie: "${member.role}"\nid: ${member.id}\nnowa rola: "${newRole}"`,
+      `Zmienić rolę „${member.name}" na ${label}?`,
       [
         { text: 'Anuluj', style: 'cancel' },
         {
@@ -326,25 +308,6 @@ export default function SettingsScreen() {
               />
             );
           })}
-        </View>
-
-        <View style={styles.diagBox}>
-          <SettingsRow
-            icon="🔍"
-            label="Sprawdź uprawnienia"
-            sub="Diagnostyka sesji i ról w chmurze"
-            onPress={handleDiagnose}
-            last
-          />
-          {diagOpen && diag && (
-            <View style={styles.diagResult}>
-              {(diag.lines ?? []).map((line, i) => (
-                <Text key={i} style={styles.diagLine}>
-                  {line}
-                </Text>
-              ))}
-            </View>
-          )}
         </View>
 
         <Text style={styles.sectionLabel}>Udostępnianie</Text>
@@ -543,25 +506,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginTop: 18,
     paddingHorizontal: 4,
-  },
-  diagBox: {
-    backgroundColor: Palette.card,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    overflow: 'hidden',
-    marginTop: 12,
-  },
-  diagResult: {
-    borderTopWidth: 1,
-    borderTopColor: Palette.border,
-    padding: 14,
-    backgroundColor: Palette.greenSoft,
-  },
-  diagLine: {
-    fontSize: 12,
-    color: Palette.text,
-    lineHeight: 18,
   },
   smallAvatar: {
     width: 36,
