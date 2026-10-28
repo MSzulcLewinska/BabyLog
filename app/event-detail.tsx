@@ -123,7 +123,7 @@ export default function EventDetailScreen() {
             <View style={styles.card}>
               {detailRows.map((row, index) => (
                 <View
-                  key={row.label}
+                  key={`${row.label}-${index}`}
                   style={[
                     styles.detailRow,
                     index === detailRows.length - 1 && styles.lastRow,

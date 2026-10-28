@@ -55,7 +55,7 @@ export default function ShareScreen() {
         <View style={styles.card}>
           {(child?.members ?? []).map((member, index, list) => (
             <View
-              key={member.id}
+              key={`${member.id}-${index}`}
               style={[styles.member, index === list.length - 1 && styles.lastMember]}
             >
               <View style={styles.avatar}>

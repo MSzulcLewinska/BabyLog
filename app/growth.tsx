@@ -19,7 +19,6 @@ import { useCallback, useState } from 'react';
 import {
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -118,9 +117,12 @@ export default function GrowthScreen() {
   return (
     <View style={styles.screen}>
       <BackHeader title="Waga i wzrost" />
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAwareForm
+        extraScrollHeight={60}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: insets.bottom + 32 },
+        ]}
       >
         {measurements.length > 0 ? (
           <>
@@ -143,53 +145,51 @@ export default function GrowthScreen() {
           </>
         ) : null}
 
-        <KeyboardAwareForm>
-          <View style={styles.form}>
-            <Text style={styles.formTitle}>Nowy pomiar</Text>
+        <View style={styles.form}>
+          <Text style={styles.formTitle}>Nowy pomiar</Text>
 
-            <DateField
-              label="Data pomiaru"
-              value={date}
-              onChange={setDate}
-              maximumDate={new Date()}
-            />
+          <DateField
+            label="Data pomiaru"
+            value={date}
+            onChange={setDate}
+            maximumDate={new Date()}
+          />
 
-            <FormField
-              label="Waga (kg)"
-              value={weight}
-              onChangeText={setWeight}
-              placeholder="np. 5,6"
-              keyboardType="decimal-pad"
-            />
+          <FormField
+            label="Waga (kg)"
+            value={weight}
+            onChangeText={setWeight}
+            placeholder="np. 5,6"
+            keyboardType="decimal-pad"
+          />
 
-            <FormField
-              label="Wzrost (cm)"
-              value={height}
-              onChangeText={setHeight}
-              placeholder="np. 58"
-              keyboardType="decimal-pad"
-            />
+          <FormField
+            label="Wzrost (cm)"
+            value={height}
+            onChangeText={setHeight}
+            placeholder="np. 58"
+            keyboardType="decimal-pad"
+          />
 
-            <FormField
-              label="Notatka"
-              value={note}
-              onChangeText={setNote}
-              placeholder="np. pomiar u pediatry"
-            />
+          <FormField
+            label="Notatka"
+            value={note}
+            onChangeText={setNote}
+            placeholder="np. pomiar u pediatry"
+          />
 
-            <PrimaryButton
-              label={saving ? 'Zapisywanie...' : 'Zapisz pomiar'}
-              onPress={() => void handleAdd()}
-            />
-          </View>
-        </KeyboardAwareForm>
+          <PrimaryButton
+            label={saving ? 'Zapisywanie...' : 'Zapisz pomiar'}
+            onPress={() => void handleAdd()}
+          />
+        </View>
 
         {measurements.length > 0 && (
           <View style={styles.card}>
             <Text style={styles.formTitle}>Historia pomiarów</Text>
-            {[...measurements].reverse().map((item) => (
+            {[...measurements].reverse().map((item, index) => (
               <Pressable
-                key={item.id}
+                key={`${item.id}-${index}`}
                 style={styles.row}
                 onLongPress={() => handleRemove(item)}
               >
@@ -212,7 +212,7 @@ export default function GrowthScreen() {
             ))}
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareForm>
     </View>
   );
 }

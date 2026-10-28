@@ -10,7 +10,7 @@ import {
 } from '@/lib/diet';
 import { useLiveData } from '@/hooks/use-live-data';
 import { currentUserRole } from '@/lib/storage';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -25,7 +25,17 @@ import {
 const CUSTOM_ICONS = ['🌟', '🍽️', '🍴', '🥜', '🧈', '🍯', '🫐'];
 
 export default function DietScreen() {
-  const items = useLiveData(loadDiet) ?? [];
+  const loadedItems = useLiveData(loadDiet);
+  // Zabezpieczenie przed duplikatami z cache/chmury — React wymaga
+  // unikalnych kluczy, a dwa razy ten sam produkt psuł listę.
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    return (loadedItems ?? []).filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [loadedItems]);
   const [role, setRole] = useState<'owner' | 'member' | 'observer' | null>(
     null
   );
@@ -106,8 +116,8 @@ export default function DietScreen() {
     );
   };
 
-  const renderProduct = (item: DietItem) => (
-    <View style={styles.productRow} key={item.id}>
+  const renderProduct = (item: DietItem, index = 0) => (
+    <View style={styles.productRow} key={`${item.id}-${index}`}>
       <Text style={styles.productIcon}>{item.icon}</Text>
       <Text style={styles.productName}>{item.name}</Text>
 
@@ -186,7 +196,9 @@ export default function DietScreen() {
               {category.icon} {category.name}
             </Text>
             <View style={styles.card}>
-              {byCategory(category.id).map(renderProduct)}
+              {byCategory(category.id).map((item, index) =>
+                renderProduct(item, index)
+              )}
               {!isObserver && (
                 <Pressable
                   style={styles.addRow}

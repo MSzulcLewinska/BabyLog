@@ -2,6 +2,7 @@ import KeyboardAwareForm from '@/components/KeyboardAwareForm';
 import { BackHeader } from '@/components/back-header';
 import { FormField } from '@/components/form-field';
 import { PrimaryButton } from '@/components/primary-button';
+import { TimeField } from '@/components/time-field';
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
 import {
@@ -10,7 +11,7 @@ import {
   setDietStatus,
   type DietItem,
 } from '@/lib/diet';
-import { toDateKey } from '@/lib/dates';
+import { formatTime, toDateKey } from '@/lib/dates';
 import { addEvent, newId } from '@/lib/storage';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -29,12 +30,8 @@ const MEAL_ICONS = ['🍽️', '🥣', '🥕', '🍌', '🍞', '🥚', '🥦', '
 
 const AMOUNT_PRESETS = ['kilka łyżek', 'pół porcji', 'cała porcja', 'mała porcja'];
 
-function nowTime(): string {
-  const now = new Date();
-  return `${now.getHours().toString().padStart(2, '0')}:${now
-    .getMinutes()
-    .toString()
-    .padStart(2, '0')}`;
+function nowDate(): Date {
+  return new Date();
 }
 
 function isValidTime(value: string): boolean {
@@ -52,7 +49,7 @@ export default function AddMealScreen() {
   const [customName, setCustomName] = useState('');
   const [customIcon, setCustomIcon] = useState(MEAL_ICONS[0]);
   const [amount, setAmount] = useState('');
-  const [time, setTime] = useState(nowTime());
+  const [time, setTime] = useState<Date>(nowDate());
   const [saving, setSaving] = useState(false);
 
   const selectedItems = items.filter((item) => selected[item.id]);
@@ -73,7 +70,7 @@ export default function AddMealScreen() {
       return;
     }
 
-    if (!isValidTime(time.trim())) {
+    if (!isValidTime(formatTime(time))) {
       Alert.alert('Zła godzina', 'Wpisz godzinę w formacie 12:30.');
       return;
     }
@@ -98,7 +95,7 @@ export default function AddMealScreen() {
         title: parts.map((part) => part.title).join(', '),
         icon: parts.length === 1 ? parts[0].icon : '🍽️',
         color: MEAL_COLOR,
-        time: time.trim(),
+        time: formatTime(time),
         date: toDateKey(new Date()),
         amount: amountTrimmed || undefined,
       });
@@ -120,6 +117,7 @@ export default function AddMealScreen() {
     <View style={styles.screen}>
       <BackHeader title="Dodaj posiłek" />
       <KeyboardAwareForm
+        extraScrollHeight={80}
         contentContainerStyle={[
           styles.content,
           {
@@ -221,13 +219,7 @@ export default function AddMealScreen() {
           placeholder="np. 3 łyżki"
         />
 
-        <FormField
-          label="Godzina"
-          value={time}
-          onChangeText={setTime}
-          placeholder="12:30"
-          keyboardType="numbers-and-punctuation"
-        />
+        <TimeField value={time} onChange={setTime} />
 
         <View style={styles.actions}>
           <PrimaryButton

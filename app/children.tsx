@@ -135,9 +135,9 @@ export default function ChildrenScreen() {
     );
   };
 
-  const renderRow = (entry: Entry) => (
+  const renderRow = (entry: Entry, index = 0) => (
     <Pressable
-      key={entry.childId}
+      key={`${entry.childId}-${index}`}
       style={styles.row}
       onPress={() => void select(entry)}
     >
@@ -205,7 +205,9 @@ export default function ChildrenScreen() {
             </Text>
           </View>
         ) : (
-          <View style={styles.card}>{others.map(renderRow)}</View>
+          <View style={styles.card}>
+            {others.map((entry, index) => renderRow(entry, index))}
+          </View>
         )}
 
         <PrimaryButton

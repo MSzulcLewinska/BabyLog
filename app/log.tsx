@@ -32,7 +32,7 @@ const FEVER_MEDICATIONS: { id: FeverMed; label: string; icon: string }[] = [
 
 const DROP_OPTIONS = [
   { id: 'vitamin-d', label: 'Witamina D' },
-  { id: 'probiotic', label: 'Probiotyk' },
+  { id: 'vitamin-c', label: 'Witamina C' },
   { id: 'colic', label: 'Krople na kolkę' },
   { id: 'other', label: 'Inne' },
 ];
@@ -268,9 +268,9 @@ export default function LogScreen() {
                 Możesz też wybrać dowolną czynność z listy:
               </Text>
               <View style={styles.options}>
-                {(liveActivities ?? []).map((item) => (
+                {(liveActivities ?? []).map((item, index) => (
                   <Pressable
-                    key={item.id}
+                    key={`${item.id}-${index}`}
                     style={styles.option}
                     onPress={() => switchActivity(item)}
                   >

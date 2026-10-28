@@ -39,12 +39,56 @@ export const DEFAULT_ACTIVITIES: Activity[] = [
   { id: 'milk', name: 'Mleko', icon: '🍼', unit: 'ml', color: '#34C759', builtin: true, kind: 'milk' },
   { id: 'poop', name: 'Kupa', icon: '💩', color: '#C4A35A', builtin: true, kind: 'poop' },
   { id: 'vitamin-d', name: 'Witamina D', icon: '💧', color: '#3B82F6', builtin: true, kind: 'drops' },
-  { id: 'probiotic', name: 'Probiotyk', icon: '💊', color: '#8B5CF6', builtin: true, kind: 'drops' },
+  { id: 'vitamin-c', name: 'Witamina C', icon: '🍊', color: '#F59E0B', builtin: true, kind: 'drops' },
   { id: 'temperature', name: 'Temperatura', icon: '🌡️', unit: '°C', color: '#EF4444', builtin: true, kind: 'custom' },
   { id: 'sleep', name: 'Sen', icon: '😴', unit: 'min', color: '#6366F1', builtin: true, kind: 'custom' },
   { id: 'spit', name: 'Ulewanie', icon: '💧', color: '#06B6D4', builtin: true, kind: 'custom' },
   { id: 'pee', name: 'Siusiu', icon: '🐤', color: '#F59E0B', builtin: true, kind: 'custom' },
 ];
+
+const RETIRED_ACTIVITY_IDS = new Set(['probiotic']);
+
+// „Probiotyk” był kiedyś osobną domyślną czynnością i dublował witaminę D.
+// Zostawiamy tylko witaminę D — także dla wpisów dodanych ręcznie, które
+// mają losowe id, ale tę samą nazwę.
+function isRetiredActivity(activity: Pick<Activity, 'id' | 'name'>): boolean {
+  if (RETIRED_ACTIVITY_IDS.has(activity.id)) return true;
+  const name = (activity.name ?? '').trim().toLowerCase();
+  return name === 'probiotyk';
+}
+
+/** Kolejność domyślnych czynności — witaminy zawsze na górze listy. */
+const ACTIVITY_ORDER = DEFAULT_ACTIVITIES.map((activity) => activity.id);
+
+function activityRank(activity: Activity): number {
+  const index = ACTIVITY_ORDER.indexOf(activity.id);
+  return index === -1 ? ACTIVITY_ORDER.length + 1 : index;
+}
+
+function withoutRetiredActivities(activities: Activity[]): Activity[] {
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+
+  const filtered = activities.filter((activity) => {
+    if (isRetiredActivity(activity)) return false;
+
+    const name = (activity.name ?? '').trim().toLowerCase();
+    if (seenIds.has(activity.id)) return false;
+    if (name && seenNames.has(name)) return false;
+
+    seenIds.add(activity.id);
+    if (name) seenNames.add(name);
+    return true;
+  });
+
+  return filtered
+    .map((activity, index) => ({ activity, index }))
+    .sort((a, b) => {
+      const rank = activityRank(a.activity) - activityRank(b.activity);
+      return rank !== 0 ? rank : a.index - b.index;
+    })
+    .map((entry) => entry.activity);
+}
 
 export function newId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -442,7 +486,9 @@ export async function updateEvent(event: LogEvent): Promise<void> {
 
 export async function loadActivities(): Promise<Activity[]> {
   if (!isSupabaseConfigured()) {
-    return readCache<Activity[]>(ACTIVITIES_KEY, DEFAULT_ACTIVITIES);
+    return withoutRetiredActivities(
+      await readCache<Activity[]>(ACTIVITIES_KEY, DEFAULT_ACTIVITIES)
+    );
   }
 
   try {
@@ -458,17 +504,35 @@ export async function loadActivities(): Promise<Activity[]> {
 
     const rows = (data ?? []) as unknown as ActivityRow[];
 
-    if (rows.length === 0) {
-      const cached = await readCache<Activity[]>(ACTIVITIES_KEY, []);
-      return cached.length > 0 ? cached : DEFAULT_ACTIVITIES;
+    if (rows.some((row) => isRetiredActivity({ id: row.id, name: row.name }))) {
+      // Sprzątamy stary duplikat w chmurze, żeby nie wracał na innych urządzeniach.
+      void clientFor(session)
+        .from('activities')
+        .delete()
+        .eq('child_id', session.childId)
+        .ilike('name', 'probiotyk');
+      void clientFor(session)
+        .from('activities')
+        .delete()
+        .eq('child_id', session.childId)
+        .eq('id', 'probiotic');
     }
 
-    const activities = rows.map(rowToActivity);
+    if (rows.length === 0) {
+      const cached = await readCache<Activity[]>(ACTIVITIES_KEY, []);
+      return withoutRetiredActivities(
+        cached.length > 0 ? cached : DEFAULT_ACTIVITIES
+      );
+    }
+
+    const activities = withoutRetiredActivities(rows.map(rowToActivity));
     await writeCache(ACTIVITIES_KEY, activities);
     return activities;
   } catch {
     const cached = await readCache<Activity[]>(ACTIVITIES_KEY, []);
-    return cached.length > 0 ? cached : DEFAULT_ACTIVITIES;
+    return withoutRetiredActivities(
+      cached.length > 0 ? cached : DEFAULT_ACTIVITIES
+    );
   }
 }
 
@@ -550,9 +614,16 @@ export async function loadChild(): Promise<ChildProfile | null> {
       return readCachedChild();
     }
 
+    const seenMembers = new Set<string>();
     const members: Member[] = (
       (membersResult.data ?? []) as unknown as MemberRow[]
-    ).map((m) => ({ id: m.id, name: m.name, role: m.role as Member['role'] }));
+    )
+      .map((m) => ({ id: m.id, name: m.name, role: m.role as Member['role'] }))
+      .filter((member) => {
+        if (!member.id || seenMembers.has(member.id)) return false;
+        seenMembers.add(member.id);
+        return true;
+      });
 
     let photoUri: string | undefined = undefined;
     let photoPath: string | undefined = undefined;
@@ -775,7 +846,12 @@ export async function listChildren(): Promise<ChildSummary[]> {
     return a.name.localeCompare(b.name);
   });
 
-  return sorted;
+  const seenChild = new Set<string>();
+  return sorted.filter((item) => {
+    if (seenChild.has(item.childId)) return false;
+    seenChild.add(item.childId);
+    return true;
+  });
 }
 
 export async function switchChild(childId: string): Promise<void> {
@@ -789,6 +865,7 @@ export async function switchChild(childId: string): Promise<void> {
   ]);
   notifyDataChanged();
   await Promise.all([loadChild(), loadActivities(), loadEvents(), loadPlans()]);
+  void logAccess();
 }
 
 export async function removeLocalChild(childId: string): Promise<void> {
@@ -1430,6 +1507,7 @@ export async function createChildWithOwner(
   await writeCache(EVENTS_KEY, []);
   await writeCache(PLANS_KEY, []);
   notifyDataChanged();
+  void logAccess();
 
   return profile;
 }
@@ -1495,6 +1573,7 @@ export async function joinByCode(
   void registerPushToken();
 
   await Promise.all([loadChild(), loadActivities(), loadEvents(), loadPlans()]);
+  void logAccess();
 
   return result.out_child_name as string;
 }
@@ -1766,8 +1845,93 @@ export async function diagnoseAccess(): Promise<AccessDiagnostic | null> {
   };
 }
 
-export async function isCurrentUserOwner(): Promise<boolean> {
-  return (await currentUserRole()) === 'owner';
+const ACCESS_LOG_MIN_INTERVAL_MS = 15_000;
+let lastAccessLogAt = 0;
+let lastAccessLogKey = '';
+
+export async function logAccess(): Promise<void> {
+  try {
+    const session = await loadSession();
+    if (!session || !isSupabaseConfigured()) return;
+
+    const key = `${session.childId}:${session.deviceId}`;
+    const now = Date.now();
+    if (key === lastAccessLogKey && now - lastAccessLogAt < ACCESS_LOG_MIN_INTERVAL_MS) {
+      return;
+    }
+
+    // Nazwę i rolę bierzemy najpierw z chmury — cache mógł zostać
+    // z poprzedniego urządzenia albo sprzed zmiany roli.
+    const db = clientFor(session);
+    let memberName: string | null = null;
+    let memberRole: string | null = null;
+
+    try {
+      const { data } = await db
+        .from('members')
+        .select('name, role')
+        .eq('child_id', session.childId)
+        .eq('id', session.deviceId)
+        .maybeSingle();
+
+      if (data) {
+        memberName = (data as { name: string }).name ?? null;
+        memberRole = (data as { role: string }).role ?? null;
+      }
+    } catch {
+      // offline — spróbujemy z cache
+    }
+
+    if (!memberName || !memberRole) {
+      const child = await loadChild();
+      const me = (child?.members ?? []).find(
+        (member) => member.id === session.deviceId
+      );
+      memberName = memberName ?? me?.name ?? (await loadUser())?.name ?? null;
+      memberRole = memberRole ?? me?.role ?? null;
+    }
+
+    const { error } = await db.rpc('log_member_access', {
+      p_child: session.childId,
+      p_member_id: session.deviceId,
+      p_member_name: memberName,
+      p_role: memberRole,
+      p_device_id: session.deviceId,
+    });
+
+    if (error) throw error;
+    lastAccessLogAt = now;
+    lastAccessLogKey = key;
+  } catch {
+    // logowanie dostępu nie może blokować aplikacji
+  }
+}
+
+export async function getAccessLogs(limit = 100) {
+  try {
+    const session = await requireSession();
+    if (!isSupabaseConfigured()) return [];
+
+    const db = clientFor(session);
+    const { data, error } = await db.rpc('get_access_logs', {
+      p_child: session.childId,
+      p_limit: limit,
+    });
+
+    if (!error && data) return data;
+
+    const fallback = await db
+      .from('access_logs')
+      .select('id, child_id, member_id, member_name, role, device_id, created_at')
+      .eq('child_id', session.childId)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (fallback.error) throw fallback.error;
+    return fallback.data ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function currentUserRole(): Promise<'owner' | 'member' | 'observer'> {
@@ -1781,6 +1945,15 @@ export async function currentUserRole(): Promise<'owner' | 'member' | 'observer'
     return me?.role ?? 'observer';
   } catch {
     return 'observer';
+  }
+}
+
+export async function isCurrentUserOwner(): Promise<boolean> {
+  try {
+    const role = await currentUserRole();
+    return role === 'owner';
+  } catch {
+    return false;
   }
 }
 

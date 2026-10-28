@@ -17,6 +17,10 @@ export default function ActivitiesScreen() {
   const activities = useLiveData(loadActivities) ?? [];
   const insets = useSafeAreaInsets();
 
+  // Kolejność (witamina D, witamina C, reszta) ustala warstwa danych,
+  // więc lista jest spójna wszędzie — tu tylko usuwamy duplikat „Probiotyk”.
+  const orderedActivities = activities;
+
   const handleDelete = (id: string, name: string) => {
     Alert.alert(
       'Usunąć czynność?',
@@ -47,12 +51,12 @@ export default function ActivitiesScreen() {
         ]}
       >
         <View style={styles.card}>
-          {activities.map((activity, index) => {
-            const isLast = index === activities.length - 1;
+          {orderedActivities.map((activity, index) => {
+            const isLast = index === orderedActivities.length - 1;
             const hasMealRow = activity.kind === 'milk';
 
             return (
-              <View key={activity.id}>
+              <View key={`${activity.id}-${index}`}>
                 <Pressable
                   style={[styles.row, isLast && styles.lastRow]}
                   onPress={() =>

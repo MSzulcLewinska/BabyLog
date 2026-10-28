@@ -7,7 +7,6 @@ import {
   TextInput,
   TextInputProps,
   View,
-  type LayoutChangeEvent,
 } from 'react-native';
 
 type FormFieldProps = TextInputProps & {
@@ -15,20 +14,33 @@ type FormFieldProps = TextInputProps & {
 };
 
 export function FormField({ label, style, multiline, onFocus, ...props }: FormFieldProps) {
-  const offsetRef = useRef(0);
+  const wrapRef = useRef<View>(null);
 
-  const handleLayout = (event: LayoutChangeEvent) => {
-    offsetRef.current = event.nativeEvent.layout.y;
+  const reportPosition = () => {
+    const node = wrapRef.current;
+    if (!node) return;
+
+    // `measure` na zwiniętym (collapsable) View zwraca same zera —
+    // wtedy formularz przewijał się na samą górę. Dodatkowo
+    // odrzucamy niepoprawny pomiar zamiast go używać.
+    node.measureInWindow((_x, pageY, _width, height) => {
+      if (!Number.isFinite(pageY) || !Number.isFinite(height)) return;
+      if (pageY <= 0 || height <= 0) return;
+      notifyFieldFocused({ pageY, height });
+    });
   };
 
   return (
-    <View onLayout={handleLayout}>
+    <View ref={wrapRef} collapsable={false}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
         placeholderTextColor={Palette.textMuted}
         multiline={multiline}
         onFocus={(event) => {
-          notifyFieldFocused(offsetRef.current);
+          // Najpierw pokazujemy klawiaturę, potem (po przeliczeniu układu)
+          // mierzymy pole, żeby przewinąć dokładnie tam.
+          requestAnimationFrame(() => reportPosition());
+          setTimeout(reportPosition, 250);
           onFocus?.(event);
         }}
         style={[styles.input, multiline && styles.multiline, style]}

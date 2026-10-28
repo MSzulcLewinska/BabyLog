@@ -261,7 +261,7 @@ export default function SettingsScreen() {
             <View style={styles.card}>
               {others.map((item, index) => (
                 <OtherChildRow
-                  key={item.childId}
+                  key={`${item.childId}-${index}`}
                   child={item}
                   last={index === others.length - 1}
                   onPress={() => void handleSwitchChild(item)}
@@ -293,13 +293,13 @@ export default function SettingsScreen() {
             const isOwner = member.role === 'owner';
             return isOwner ? (
               <MemberRowOwner
-                key={member.id}
+                key={`${member.id}-owner-${index}`}
                 member={member}
                 last={index === (child?.members.length ?? 0) - 1}
               />
             ) : (
               <MemberRow
-                key={member.id}
+                key={`${member.id}-member-${index}`}
                 member={member}
                 last={index === (child?.members.length ?? 0) - 1}
                 busy={removingId === member.id}
@@ -308,6 +308,14 @@ export default function SettingsScreen() {
               />
             );
           })}
+{isOwner && (
+            <SettingsRow
+              icon="👁️"
+              label="Dziennik logowań"
+              sub="Kto i kiedy wchodził do profilu"
+              onPress={() => router.push('/access-log' as Href)}
+            />
+          )}
         </View>
 
         <Text style={styles.sectionLabel}>Udostępnianie</Text>

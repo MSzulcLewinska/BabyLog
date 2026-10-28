@@ -109,7 +109,7 @@ export default function PlansScreen() {
               plan.seriesId != null && next?.seriesId === plan.seriesId;
 
             return (
-              <View key={plan.id}>
+              <View key={`${plan.id}-${index}`}>
                 {isSeriesStart && (
                   <View style={styles.seriesHeader}>
                     <Text style={styles.seriesIcon}>🔁</Text>

@@ -159,7 +159,7 @@ export default function HomeScreen() {
               <View style={styles.plansCard}>
                 {upcomingPlans.map((plan, index) => (
                   <Pressable
-                    key={plan.id}
+                    key={`${plan.id}-${index}`}
                     style={[
                       styles.planRow,
                       index === upcomingPlans.length - 1 && styles.lastRow,

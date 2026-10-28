@@ -111,9 +111,9 @@ export default function LoginEmailScreen() {
               Ten e-mail ma dostęp do kilku profili:
             </Text>
             <ScrollView style={styles.sheetList}>
-              {(accounts ?? []).map((account) => (
+              {(accounts ?? []).map((account, index) => (
                 <Pressable
-                  key={account.childId}
+                  key={`${account.childId}-${index}`}
                   style={styles.accountRow}
                   onPress={() => {
                     const target = account.childId;

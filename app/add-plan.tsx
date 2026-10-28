@@ -311,11 +311,11 @@ export default function AddPlanScreen() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.chips}
           >
-            {(activities ?? []).map((activity) => {
-              const selected = selectedActivity?.id === activity.id;
+              {(activities ?? []).map((activity, index) => {
+                const selected = selectedActivity?.id === activity.id;
               return (
                 <Pressable
-                  key={activity.id}
+                  key={`${activity.id}-${index}`}
                   style={[styles.chip, selected && styles.chipSelected]}
                   onPress={() => setSelectedActivity(activity)}
                 >
@@ -368,7 +368,7 @@ export default function AddPlanScreen() {
               const selected = repeatKind === option.value;
               return (
                 <Pressable
-                  key={option.value}
+                  key={`${option.value}-${index}`}
                   style={[
                     styles.option,
                     index < REPEAT_OPTIONS.length - 1 && styles.optionDivider,
@@ -407,7 +407,7 @@ export default function AddPlanScreen() {
               const active = weekdays.includes(dayNumber);
               return (
                 <Pressable
-                  key={day.short}
+                  key={`${day.short}-${index}`}
                   style={[styles.weekday, active && styles.weekdayActive]}
                   onPress={() => toggleWeekday(dayNumber)}
                 >

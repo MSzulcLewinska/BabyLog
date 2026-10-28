@@ -1,14 +1,19 @@
-type Listener = (offset: number) => void;
+export type FieldFocusInfo = {
+  pageY: number;
+  height: number;
+};
+
+type Listener = (info: FieldFocusInfo) => void;
 
 const listeners = new Set<Listener>();
 
 /**
- * FormField zgłasza swoją pozycję po focusie, a KeyboardAwareForm przewija
- * do niej. Dzięki temu klawiatura nie zasłania pola, które jest wypełniane.
+ * FormField zgłasza pozycję na ekranie po focusie, a KeyboardAwareForm
+ * przewija tak, żeby pole zostało nad klawiaturą.
  */
-export function notifyFieldFocused(offset: number): void {
+export function notifyFieldFocused(info: FieldFocusInfo): void {
   for (const listener of listeners) {
-    listener(offset);
+    listener(info);
   }
 }
 

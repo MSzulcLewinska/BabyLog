@@ -77,7 +77,7 @@ export function EventTimeline({
         if (onPressEvent) {
           return (
             <Pressable
-              key={event.id}
+              key={`${event.id}-${index}`}
               style={rowStyle}
               onPress={() => onPressEvent(event)}
               android_ripple={{ color: Palette.greenMuted }}
@@ -88,7 +88,7 @@ export function EventTimeline({
         }
 
         return (
-          <View key={event.id} style={rowStyle}>
+          <View key={`${event.id}-${index}`} style={rowStyle}>
             {row}
           </View>
         );

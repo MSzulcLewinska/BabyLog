@@ -1,15 +1,20 @@
 import { Palette } from '@/constants/theme';
 import type { Measurement } from '@/lib/types';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 const CHART_HEIGHT = 190;
-const PADDING_LEFT = 40;
-const PADDING_RIGHT = 14;
+const PADDING_LEFT = 44;
+const PADDING_RIGHT = 18;
 const PADDING_TOP = 18;
 const PADDING_BOTTOM = 26;
 const PLOT_HEIGHT = CHART_HEIGHT - PADDING_TOP - PADDING_BOTTOM;
-const CHART_WIDTH = 300;
+const FALLBACK_WIDTH = 280;
+const CARD_PADDING = 16;
+const CARD_BORDER = 1;
+const DOT_SIZE = 10;
+// Punkty nie mogą dotykać krawędzi — inaczej kropki są obcinane.
+const X_INSET = DOT_SIZE / 2 + 2;
 
 type Metric = 'weightKg' | 'heightCm';
 
@@ -28,24 +33,41 @@ const METRICS: { key: Metric; label: string; unit: string; color: string }[] = [
 
 function dayNumber(date: string): number {
   const [year, month, day] = date.split('-').map(Number);
-  return Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1) / 86400000;
+  if (!year || !month || !day) return Number.NaN;
+  return Date.UTC(year, month - 1, day) / 86400000;
 }
 
 function formatDate(date: string): string {
   const [year, month, day] = date.split('-');
+  if (!year || !month || !day) return date;
   return `${day}.${month}.${String(year).slice(2)}`;
 }
 
 export function GrowthChart({ measurements }: { measurements: Measurement[] }) {
+  const [availableWidth, setAvailableWidth] = useState(0);
+
+  const chartWidth = Math.max(
+    (availableWidth > 0 ? availableWidth : FALLBACK_WIDTH) -
+      (CARD_PADDING + CARD_BORDER) * 2,
+    PADDING_LEFT + PADDING_RIGHT + 60
+  );
+  const plotWidth = chartWidth - PADDING_LEFT - PADDING_RIGHT;
+
   const series = useMemo<Series[]>(
     () =>
       METRICS.map((metric) => {
         const values = measurements
-          .filter((item) => item[metric.key] != null)
+          .filter(
+            (item) =>
+              item[metric.key] != null &&
+              Number.isFinite(item[metric.key] as number) &&
+              Number.isFinite(dayNumber(item.date))
+          )
           .map((item) => ({
             date: item.date,
             value: item[metric.key] as number,
-          }));
+          }))
+          .sort((a, b) => a.date.localeCompare(b.date));
         return { ...metric, values };
       }).filter((item) => item.values.length > 0),
     [measurements]
@@ -53,39 +75,55 @@ export function GrowthChart({ measurements }: { measurements: Measurement[] }) {
 
   if (series.length === 0) return null;
 
-  const minDay = Math.min(
-    ...series.flatMap((item) => item.values.map((value) => dayNumber(value.date)))
+  const days = series.flatMap((item) =>
+    item.values.map((value) => dayNumber(value.date))
   );
-  const maxDay = Math.max(
-    ...series.flatMap((item) => item.values.map((value) => dayNumber(value.date)))
-  );
+  const minDay = Math.min(...days);
+  const maxDay = Math.max(...days);
   const span = Math.max(maxDay - minDay, 1);
 
-  const plotWidth = CHART_WIDTH - PADDING_LEFT - PADDING_RIGHT;
-
-  const xFor = (date: string) =>
-    PADDING_LEFT + ((dayNumber(date) - minDay) / span) * plotWidth;
+  const xFor = (date: string) => {
+    const day = dayNumber(date);
+    if (!Number.isFinite(day)) return X_INSET;
+    const ratio = (day - minDay) / span;
+    return X_INSET + ratio * Math.max(plotWidth - X_INSET * 2, 1);
+  };
 
   const yFor = (value: number, min: number, max: number) => {
     const range = Math.max(max - min, 0.1);
-    const ratio = (value - min) / range;
+    const ratio = Math.min(1, Math.max(0, (value - min) / range));
     return PADDING_TOP + PLOT_HEIGHT * (1 - ratio);
   };
 
   return (
-    <View style={styles.card}>
+    <View
+      style={styles.card}
+      onLayout={(event) => {
+        const width = event.nativeEvent.layout.width;
+        if (width > 0 && Math.abs(width - availableWidth) > 0.5) {
+          setAvailableWidth(width);
+        }
+      }}
+    >
       <Text style={styles.title}>Wykres rozwoju</Text>
 
       {series.map((item) => {
         const values = item.values.map((entry) => entry.value);
         const rawMin = Math.min(...values);
         const rawMax = Math.max(...values);
-        const min = Math.max(0, rawMin - Math.max((rawMax - rawMin) * 0.25, 0.5));
-        const max = rawMax + Math.max((rawMax - rawMin) * 0.25, 0.5);
+        const padding = Math.max((rawMax - rawMin) * 0.25, 0.5);
+        const min = Math.max(0, rawMin - padding);
+        const max = rawMax + padding;
 
         const ticks = [max, (max + min) / 2, min].map((value) =>
           item.key === 'weightKg' ? value.toFixed(1) : value.toFixed(0)
         );
+
+        const points = item.values.map((entry) => ({
+          ...entry,
+          x: xFor(entry.date),
+          y: yFor(entry.value, min, max),
+        }));
 
         return (
           <View key={item.key} style={styles.block}>
@@ -98,17 +136,17 @@ export function GrowthChart({ measurements }: { measurements: Measurement[] }) {
 
             <View style={styles.plotRow}>
               <View style={styles.yAxis}>
-                {ticks.map((tick) => (
-                  <Text key={tick} style={styles.yLabel}>
+                {ticks.map((tick, tickIndex) => (
+                  <Text key={`${item.key}-y-${tickIndex}`} style={styles.yLabel}>
                     {tick}
                   </Text>
                 ))}
               </View>
 
-              <View style={styles.plotArea}>
+              <View style={[styles.plotArea, { width: plotWidth }]}>
                 {ticks.map((tick, index) => (
                   <View
-                    key={`${tick}-${index}`}
+                    key={`${item.key}-grid-${index}`}
                     style={[
                       styles.gridLine,
                       {
@@ -121,63 +159,61 @@ export function GrowthChart({ measurements }: { measurements: Measurement[] }) {
                   />
                 ))}
 
-                {item.values.map((entry, index) => {
-                  const x = xFor(entry.date);
-                  const y = yFor(entry.value, min, max);
-                  const previous = item.values[index - 1];
+                {points.map((point, index) => {
+                  const previous = points[index - 1];
+                  if (!previous) return null;
+
+                  const dx = point.x - previous.x;
+                  const dy = point.y - previous.y;
+                  const length = Math.max(Math.hypot(dx, dy), 2);
+
+                  // Obrót wokół środka odcinka — po obrocie końce trafiają
+                  // dokładnie w punkty (previous.x/y) i (point.x/y).
                   return (
-                    <View key={`${item.key}-${entry.date}-${index}`}>
-                      {previous && (
-                        <View
-                          style={[
-                            styles.segment,
-                            {
-                              width: Math.max(
-                                Math.hypot(x - xFor(previous.date), y - yFor(previous.value, min, max)),
-                                2
-                              ),
-                              left: Math.min(x, xFor(previous.date)) - 1,
-                              top:
-                                Math.min(y, yFor(previous.value, min, max)) - 1,
-                              backgroundColor: item.color,
-                              transform: [
-                                {
-                                  rotate: `${Math.atan2(
-                                    y - yFor(previous.value, min, max),
-                                    x - xFor(previous.date)
-                                  )}rad`,
-                                },
-                              ],
-                            },
-                          ]}
-                        />
-                      )}
-                      <View
-                        style={[
-                          styles.dot,
-                          { left: x - 5, top: y - 5, backgroundColor: item.color },
-                        ]}
-                      />
-                    </View>
+                    <View
+                      key={`${item.key}-segment-${index}`}
+                      style={[
+                        styles.segment,
+                        {
+                          width: length,
+                          left: (previous.x + point.x) / 2 - length / 2,
+                          top: (previous.y + point.y) / 2 - 1,
+                          backgroundColor: item.color,
+                          transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }],
+                        },
+                      ]}
+                    />
                   );
                 })}
+
+                {points.map((point, index) => (
+                  <View
+                    key={`${item.key}-dot-${index}`}
+                    style={[
+                      styles.dot,
+                      {
+                        left: point.x - DOT_SIZE / 2,
+                        top: point.y - DOT_SIZE / 2,
+                        backgroundColor: item.color,
+                      },
+                    ]}
+                  />
+                ))}
               </View>
             </View>
 
-            <View style={styles.xAxis}>
-              {item.values.length <= 4 ? (
-                item.values.map((entry) => (
-                  <Text key={entry.date} style={styles.xLabel}>
-                    {formatDate(entry.date)}
+            <View style={[styles.xAxis, { width: plotWidth }]}>
+              {points.length <= 4 ? (
+                points.map((point, index) => (
+                  <Text key={`${item.key}-x-${index}`} style={styles.xLabel}>
+                    {formatDate(point.date)}
                   </Text>
                 ))
               ) : (
                 <>
+                  <Text style={styles.xLabel}>{formatDate(points[0].date)}</Text>
                   <Text style={styles.xLabel}>
-                    {formatDate(item.values[0].date)}
-                  </Text>
-                  <Text style={styles.xLabel}>
-                    {formatDate(item.values[item.values.length - 1].date)}
+                    {formatDate(points[points.length - 1].date)}
                   </Text>
                 </>
               )}
@@ -235,8 +271,8 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   plotArea: {
-    width: CHART_WIDTH - PADDING_LEFT - PADDING_RIGHT,
     height: CHART_HEIGHT,
+    overflow: 'hidden',
   },
   gridLine: {
     position: 'absolute',
@@ -249,14 +285,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     height: 2,
     borderRadius: 1,
-    opacity: 0.55,
-    transformOrigin: 'left center',
   },
   dot: {
     position: 'absolute',
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: DOT_SIZE,
+    height: DOT_SIZE,
+    borderRadius: DOT_SIZE / 2,
     borderWidth: 2,
     borderColor: '#FFFFFF',
   },
@@ -265,7 +299,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 4,
     marginLeft: PADDING_LEFT,
-    width: CHART_WIDTH - PADDING_LEFT - PADDING_RIGHT,
   },
   xLabel: {
     fontSize: 10,

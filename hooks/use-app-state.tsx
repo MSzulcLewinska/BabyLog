@@ -2,6 +2,7 @@ import {
   registerPushToken,
   syncPlanNotifications,
 } from '@/lib/notifications';
+import { loadSession, saveSession } from '@/lib/supabase';
 import {
   acceptPrivacy,
   accountsByEmail,
@@ -10,13 +11,13 @@ import {
   hasSavedChild,
   loadPlans,
   loadUser,
+  logAccess,
   loginByEmail,
   migrateLocalToCloud,
   saveUser,
   signOut as storageSignOut,
   syncAccountEmailToAll,
 } from '@/lib/storage';
-import { loadSession, saveSession } from '@/lib/supabase';
 import type { AccountChild } from '@/lib/storage';
 import type { UserAccount } from '@/lib/types';
 import * as Notifications from 'expo-notifications';
@@ -29,6 +30,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { AppState as RNAppState } from 'react-native';
 
 type AppStateValue = {
   ready: boolean;
@@ -62,6 +64,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       memberName: string
     ) => {
       await saveSession({ childId, deviceId, secret });
+      void logAccess();
 
       const account: UserAccount = {
         id: `email-${Date.now()}`,
@@ -107,6 +110,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
       if (finalSession) {
         void registerPushToken();
+        void logAccess();
 
         // Nasłuchuj push — po odebraniu synchronizuj plany
         sub = Notifications.addNotificationReceivedListener(
@@ -137,9 +141,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
     void boot();
 
+    const appSub = RNAppState.addEventListener('change', (status) => {
+      if (status === 'active') void logAccess();
+    });
+
     return () => {
       active = false;
       sub?.remove();
+      appSub.remove();
     };
   }, []);
 
