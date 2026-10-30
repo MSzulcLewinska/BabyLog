@@ -251,6 +251,12 @@ export default function SettingsScreen() {
             label="Lista BLW"
             sub="Produkty do próbowania"
             onPress={() => router.push('/diet' as Href)}
+          />
+          <SettingsRow
+            icon="🦷"
+            label="Ząbkowanie"
+            sub="Zęby mleczne i daty wyjścia"
+            onPress={() => router.push('/teething' as Href)}
             last
           />
         </View>

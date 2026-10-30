@@ -1848,13 +1848,42 @@ export async function diagnoseAccess(): Promise<AccessDiagnostic | null> {
 const ACCESS_LOG_MIN_INTERVAL_MS = 15_000;
 let lastAccessLogAt = 0;
 let lastAccessLogKey = '';
+// Wywołania `logAccess()` lecą równolegle (start aplikacji + aktywacja konta
+// + powrót z tła), a throttle działał dopiero PO zapisie — kilka żądań
+// przechodziło naraz i w dzienniku robiły się duplikaty. Trzymamy więc
+// jedno żądanie „w locie” na klucz dziecka/urządzenia.
+const accessLogInFlight = new Map<string, Promise<void>>();
 
-export async function logAccess(): Promise<void> {
+export function logAccess(): Promise<void> {
+  return logAccessInternal();
+}
+
+async function logAccessInternal(): Promise<void> {
   try {
     const session = await loadSession();
     if (!session || !isSupabaseConfigured()) return;
 
     const key = `${session.childId}:${session.deviceId}`;
+    const pending = accessLogInFlight.get(key);
+    if (pending) return pending;
+
+    const run = writeAccessLog(session, key);
+    accessLogInFlight.set(key, run);
+    try {
+      await run;
+    } finally {
+      accessLogInFlight.delete(key);
+    }
+  } catch {
+    // logowanie dostępu nie może blokować aplikacji
+  }
+}
+
+async function writeAccessLog(
+  session: DeviceSession,
+  key: string
+): Promise<void> {
+  try {
     const now = Date.now();
     if (key === lastAccessLogKey && now - lastAccessLogAt < ACCESS_LOG_MIN_INTERVAL_MS) {
       return;
@@ -1907,7 +1936,49 @@ export async function logAccess(): Promise<void> {
   }
 }
 
-export async function getAccessLogs(limit = 100) {
+export type AccessLogEntry = {
+  id: string;
+  child_id: string;
+  member_id: string | null;
+  member_name: string | null;
+  role: string | null;
+  device_id: string | null;
+  created_at: string;
+};
+
+const ACCESS_LOG_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Jedno wejście na osobę — najnowsze z ostatniej doby. Starsze wpisy
+ * (i ewentualne duplikaty z wcześniejszych wersji aplikacji) są pomijane,
+ * dzięki czemu dziennik pokazuje każdą osobę tylko raz.
+ */
+function recentUniqueLogs(rows: AccessLogEntry[]): AccessLogEntry[] {
+  const cutoff = Date.now() - ACCESS_LOG_WINDOW_MS;
+  const seen = new Set<string>();
+  const result: AccessLogEntry[] = [];
+
+  const sorted = [...rows].sort((a, b) =>
+    (b.created_at ?? '').localeCompare(a.created_at ?? '')
+  );
+
+  for (const row of sorted) {
+    const time = Date.parse(row.created_at);
+    if (Number.isFinite(time) && time < cutoff) continue;
+
+    const key =
+      row.member_id ??
+      row.device_id ??
+      ((row.member_name ?? '').trim().toLowerCase() || row.id);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(row);
+  }
+
+  return result;
+}
+
+export async function getAccessLogs(limit = 100): Promise<AccessLogEntry[]> {
   try {
     const session = await requireSession();
     if (!isSupabaseConfigured()) return [];
@@ -1918,7 +1989,9 @@ export async function getAccessLogs(limit = 100) {
       p_limit: limit,
     });
 
-    if (!error && data) return data;
+    if (!error && data) {
+      return recentUniqueLogs(data as AccessLogEntry[]);
+    }
 
     const fallback = await db
       .from('access_logs')
@@ -1928,7 +2001,7 @@ export async function getAccessLogs(limit = 100) {
       .limit(limit);
 
     if (fallback.error) throw fallback.error;
-    return fallback.data ?? [];
+    return recentUniqueLogs((fallback.data ?? []) as AccessLogEntry[]);
   } catch {
     return [];
   }

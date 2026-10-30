@@ -1,18 +1,12 @@
 import { BackHeader } from '@/components/back-header';
 import { Palette } from '@/constants/theme';
-import { getAccessLogs } from '@/lib/storage';
+import { getAccessLogs, type AccessLogEntry } from '@/lib/storage';
 import { formatTime } from '@/lib/dates';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-type LogRow = {
-  id: string;
-  member_name: string | null;
-  role: string | null;
-  device_id: string | null;
-  created_at: string;
-};
+type LogRow = AccessLogEntry;
 
 function formatDateTime(value: string) {
   try {
@@ -56,13 +50,14 @@ export default function AccessLogScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={styles.hint}>
-          Historia wejść do profilu dziecka. Widoczna tylko dla właściciela.
+          Ostatnie 24 godziny. Każda osoba jest pokazana raz — z godziną
+          ostatniego wejścia. Widoczne tylko dla właściciela.
         </Text>
 
         <View style={styles.card}>
           {logs.length === 0 ? (
             <View style={styles.empty}>
-              <Text style={styles.emptyText}>Brak wpisów</Text>
+              <Text style={styles.emptyText}>Brak wejść w ostatniej dobie</Text>
             </View>
           ) : (
             logs.map((item, index) => (
