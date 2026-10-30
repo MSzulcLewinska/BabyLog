@@ -1,5 +1,6 @@
 import { BackHeader } from '@/components/back-header';
 import { DateField } from '@/components/date-field';
+import { TeethChart } from '@/components/teeth-chart';
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
 import { formatLongDate, parseDateKey, toDateKey } from '@/lib/dates';
@@ -24,25 +25,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const MOUTH_PADDING = 10;
-const MOUTH_HEIGHT = 220;
-const ARCH_CURVE = 26;
-const UPPER_TOP = 18;
-const LOWER_BOTTOM = 18;
-const FALLBACK_WIDTH = 320;
-
-const WIDTH_RATIO: Record<Tooth['kind'], number> = {
-  incisor: 0.9,
-  canine: 0.82,
-  molar: 1.06,
-};
-
-const HEIGHT_RATIO: Record<Tooth['kind'], number> = {
-  incisor: 1,
-  canine: 1.22,
-  molar: 1.05,
-};
-
 type Role = 'owner' | 'member' | 'observer';
 
 export default function TeethingScreen() {
@@ -50,7 +32,6 @@ export default function TeethingScreen() {
   const recordsData = useLiveData(loadTeeth);
   const records = useMemo(() => recordsData ?? [], [recordsData]);
   const [role, setRole] = useState<Role | null>(null);
-  const [mouthWidth, setMouthWidth] = useState(0);
   const [selected, setSelected] = useState<Tooth | null>(null);
   const [date, setDate] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,15 +50,12 @@ export default function TeethingScreen() {
 
   const byTooth = useMemo(() => {
     const map = new Map<string, ToothRecord>();
-    for (const record of records) {
-      map.set(record.toothId, record);
-    }
+    for (const record of records) map.set(record.toothId, record);
     return map;
   }, [records]);
 
   const erupted = useMemo(
-    () =>
-      [...records].sort((a, b) => b.date.localeCompare(a.date)),
+    () => [...records].sort((a, b) => b.date.localeCompare(a.date)),
     [records]
   );
 
@@ -158,11 +136,8 @@ export default function TeethingScreen() {
     );
   };
 
-  const width = mouthWidth > 0 ? mouthWidth : FALLBACK_WIDTH;
-  const cell = (width - MOUTH_PADDING * 2) / 10;
-  const baseWidth = Math.max(14, Math.min(cell * 0.8, 32));
-  const baseHeight = baseWidth * 1.2;
   const selectedRecord = selected ? byTooth.get(selected.id) : undefined;
+  const remaining = TEETH.length - records.length;
 
   return (
     <View style={styles.screen}>
@@ -183,91 +158,44 @@ export default function TeethingScreen() {
           </View>
         )}
 
-        <Text style={styles.hint}>
-          Dotknij ząbka, żeby zapisać datę jego wyjścia. Białe ząbki już
-          wyszły, wyszarzone jeszcze nie.
-        </Text>
+        <View style={styles.summary}>
+          <View style={styles.summaryCell}>
+            <Text style={styles.summaryValue}>{records.length}</Text>
+            <Text style={styles.summaryLabel}>wyszło</Text>
+          </View>
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryCell}>
+            <Text style={styles.summaryValue}>{remaining}</Text>
+            <Text style={styles.summaryLabel}>zostało</Text>
+          </View>
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryCell}>
+            <Text style={styles.summaryValue}>{TEETH.length}</Text>
+            <Text style={styles.summaryLabel}>wszystkich</Text>
+          </View>
+        </View>
 
         <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Ząbki mleczne</Text>
-            <View style={styles.counter}>
-              <Text style={styles.counterText}>
-                {records.length} / {TEETH.length}
-              </Text>
-            </View>
-          </View>
+          <Text style={styles.cardTitle}>Jama ustna</Text>
+          <Text style={styles.cardHint}>
+            Dotknij ząbka, żeby zapisać datę wyjścia
+          </Text>
 
-          <View style={styles.mouth}>
-            <View
-              style={styles.teethLayer}
-              onLayout={(event) => {
-                const next = event.nativeEvent.layout.width;
-                if (next > 0 && Math.abs(next - mouthWidth) > 0.5) {
-                  setMouthWidth(next);
-                }
-              }}
-            >
-              <View style={styles.cavity} />
-              <View style={styles.tongue} />
-
-              {TEETH.map((tooth) => {
-                const record = byTooth.get(tooth.id);
-                const isSelected = selected?.id === tooth.id;
-                const t = (tooth.slot - 4.5) / 4.5;
-                const curve = ARCH_CURVE * (1 - t * t);
-                const toothWidth = baseWidth * WIDTH_RATIO[tooth.kind];
-                const toothHeight = baseHeight * HEIGHT_RATIO[tooth.kind];
-                const left =
-                  MOUTH_PADDING +
-                  cell * (tooth.slot + 0.5) -
-                  toothWidth / 2;
-                const top =
-                  tooth.jaw === 'upper'
-                    ? UPPER_TOP + curve
-                    : MOUTH_HEIGHT - LOWER_BOTTOM - curve - toothHeight;
-
-                return (
-                  <Pressable
-                    key={tooth.id}
-                    onPress={() => openTooth(tooth)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${tooth.label}${
-                      record ? `, wyrósł ${record.date}` : ', jeszcze nie wyrósł'
-                    }`}
-                    style={[
-                      styles.tooth,
-                      {
-                        left,
-                        top,
-                        width: toothWidth,
-                        height: toothHeight,
-                        borderRadius: toothWidth * 0.46,
-                        transform: [{ rotate: `${t * 14}deg` }],
-                      },
-                      record ? styles.toothErupted : styles.toothPending,
-                      isSelected && styles.toothSelected,
-                    ]}
-                  >
-                    {record ? <View style={styles.toothShine} /> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          <TeethChart
+            records={records}
+            selectedId={selected?.id ?? null}
+            onPressTooth={openTooth}
+          />
 
           <View style={styles.legend}>
-            <View style={styles.legendItem}>
+            <View style={styles.legendPill}>
               <View style={[styles.legendDot, styles.legendDotErupted]} />
               <Text style={styles.legendLabel}>Wyrósł</Text>
             </View>
-            <View style={styles.legendItem}>
+            <View style={styles.legendPill}>
               <View style={[styles.legendDot, styles.legendDotPending]} />
               <Text style={styles.legendLabel}>Jeszcze nie</Text>
             </View>
-            <Text style={styles.legendCount}>
-              {TEETH.length - records.length} zostało
-            </Text>
           </View>
         </View>
 
@@ -387,13 +315,6 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 18,
   },
-  hint: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: Palette.textSecondary,
-    marginTop: 4,
-    marginBottom: 14,
-  },
   observerBanner: {
     backgroundColor: '#FFF4E5',
     borderRadius: 16,
@@ -408,129 +329,87 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#B45309',
   },
+  summary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Palette.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    paddingVertical: 14,
+    marginBottom: 14,
+  },
+  summaryCell: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  summaryValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: Palette.text,
+  },
+  summaryLabel: {
+    fontSize: 11,
+    color: Palette.textMuted,
+    marginTop: 2,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  summaryDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: Palette.border,
+  },
   card: {
     backgroundColor: Palette.card,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: Palette.border,
     padding: 14,
     marginBottom: 22,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
   },
   cardTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: Palette.text,
   },
-  counter: {
-    backgroundColor: Palette.greenSoft,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  counterText: {
+  cardHint: {
     fontSize: 12,
-    fontWeight: '700',
-    color: Palette.greenDark,
-  },
-  mouth: {
-    backgroundColor: '#3B2A23',
-    borderRadius: 26,
-    padding: 6,
-    overflow: 'hidden',
-  },
-  teethLayer: {
-    height: MOUTH_HEIGHT,
-    width: '100%',
-  },
-  cavity: {
-    position: 'absolute',
-    left: '6%',
-    right: '6%',
-    top: 62,
-    bottom: 62,
-    borderRadius: 999,
-    backgroundColor: '#241713',
-  },
-  tongue: {
-    position: 'absolute',
-    alignSelf: 'center',
-    left: '24%',
-    right: '24%',
-    top: 104,
-    height: 46,
-    borderRadius: 999,
-    backgroundColor: '#7C4A4A',
-    opacity: 0.55,
-  },
-  tooth: {
-    position: 'absolute',
-    borderWidth: 1,
-    justifyContent: 'flex-start',
-    alignItems: 'center',
-    overflow: 'hidden',
-  },
-  toothErupted: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#D9CCC0',
-  },
-  toothPending: {
-    backgroundColor: '#6B5D56',
-    borderColor: '#453630',
-    opacity: 0.9,
-  },
-  toothSelected: {
-    borderColor: Palette.green,
-    borderWidth: 2,
-  },
-  toothShine: {
-    marginTop: 3,
-    width: '46%',
-    height: '24%',
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(210,200,190,0.7)',
+    color: Palette.textMuted,
+    marginTop: 2,
+    marginBottom: 10,
   },
   legend: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
+    gap: 8,
     marginTop: 12,
   },
-  legendItem: {
+  legendPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    backgroundColor: Palette.background,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   legendDot: {
-    width: 12,
-    height: 12,
+    width: 11,
+    height: 11,
     borderRadius: 4,
     borderWidth: 1,
   },
   legendDotErupted: {
     backgroundColor: '#FFFFFF',
-    borderColor: '#D9CCC0',
+    borderColor: '#E9DAC7',
   },
   legendDotPending: {
-    backgroundColor: '#6B5D56',
-    borderColor: '#453630',
+    backgroundColor: '#E2EAE5',
+    borderColor: '#D3DFD8',
   },
   legendLabel: {
     fontSize: 12,
     color: Palette.textSecondary,
-  },
-  legendCount: {
-    marginLeft: 'auto',
-    fontSize: 12,
-    fontWeight: '600',
-    color: Palette.textMuted,
   },
   sectionTitle: {
     fontSize: 16,
