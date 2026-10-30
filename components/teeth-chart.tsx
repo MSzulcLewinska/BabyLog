@@ -1,6 +1,6 @@
 import { TEETH, type Tooth, type ToothRecord } from '@/lib/teeth';
 import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, {
   Defs,
   G,
@@ -24,6 +24,8 @@ const SPAN = 134;
 const TILT = 10;
 /** O ile ząb jest wsunięty za linię dziąsła. */
 const SINK = 3;
+/** Szerokość pola dotyku jednego zęba. */
+const CELL_W = (2 * SPAN) / 9;
 
 const HEIGHT: Record<Tooth['kind'], number> = {
   incisor: 32,
@@ -150,24 +152,16 @@ export function TeethChart({ records, selectedId, onPressTooth }: Props) {
           const upper = tooth.jaw === 'upper';
           const angle = (upper ? -1 : 1) * t * TILT;
           const d = TOOTH_PATH[tooth.kind];
-          const hitWidth = 32;
 
           return (
             <G
               key={tooth.id}
               transform={`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${angle.toFixed(
                 2
-              )}) ${upper ? '' : 'scale(1 -1) '}translate(0 ${upper ? SINK : -SINK})`}
-              onPress={() => onPressTooth(tooth)}
+              )}) ${upper ? '' : 'scale(1 -1) '}translate(0 ${
+                upper ? SINK : -SINK
+              })`}
             >
-              <Rect
-                x={-hitWidth / 2}
-                y={-4}
-                width={hitWidth}
-                height={h + 8}
-                fill="rgba(0,0,0,0.001)"
-              />
-
               {/* miękki cień pod zębem */}
               <Path
                 d={d}
@@ -211,6 +205,35 @@ export function TeethChart({ records, selectedId, onPressTooth }: Props) {
           );
         })}
       </Svg>
+
+      {/* Pola dotyku — zwykłe Pressable, żeby stukanie działało pewnie na Androidzie i iOS. */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        {TEETH.map((tooth) => {
+          const t = tFor(tooth.slot);
+          const h = HEIGHT[tooth.kind];
+          const x = CX + SPAN * t;
+          const y = archY(t, tooth.jaw);
+          const cellH = h + 14;
+          const left = x - CELL_W / 2;
+          const top = tooth.jaw === 'upper' ? y - 4 : y - cellH + 4;
+
+          return (
+            <Pressable
+              key={tooth.id}
+              onPress={() => onPressTooth(tooth)}
+              accessibilityRole="button"
+              accessibilityLabel={tooth.label}
+              style={{
+                position: 'absolute',
+                left: `${(left / VIEW_W) * 100}%`,
+                top: `${(top / VIEW_H) * 100}%`,
+                width: `${(CELL_W / VIEW_W) * 100}%`,
+                height: `${(cellH / VIEW_H) * 100}%`,
+              }}
+            />
+          );
+        })}
+      </View>
     </View>
   );
 }

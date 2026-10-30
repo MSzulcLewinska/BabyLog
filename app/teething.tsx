@@ -13,7 +13,7 @@ import {
   type ToothRecord,
 } from '@/lib/teeth';
 import { currentUserRole } from '@/lib/storage';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -35,6 +35,7 @@ export default function TeethingScreen() {
   const [selected, setSelected] = useState<Tooth | null>(null);
   const [date, setDate] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
+  const openedAt = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -74,6 +75,7 @@ export default function TeethingScreen() {
     }
 
     const existing = byTooth.get(tooth.id);
+    openedAt.current = Date.now();
     setSelected(tooth);
     setDate(existing ? parseDateKey(existing.date) : new Date());
     setBusy(false);
@@ -83,6 +85,12 @@ export default function TeethingScreen() {
     if (busy) return;
     setSelected(null);
     setDate(null);
+  };
+
+  // Arkusz otwiera się pod palcem — ignorujemy stuknięcie w tło tuż po otwarciu.
+  const closeFromBackdrop = () => {
+    if (Date.now() - openedAt.current < 400) return;
+    close();
   };
 
   const save = async () => {
@@ -250,7 +258,7 @@ export default function TeethingScreen() {
         animationType="slide"
         onRequestClose={close}
       >
-        <Pressable style={styles.backdrop} onPress={close}>
+        <Pressable style={styles.backdrop} onPress={closeFromBackdrop}>
           <Pressable style={styles.sheet} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>{selected?.label ?? 'Ząbek'}</Text>
