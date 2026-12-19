@@ -7,7 +7,13 @@ import { PrimaryButton } from '@/components/primary-button';
 import { TimeField } from '@/components/time-field';
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
-import { formatDurationMinutes, formatTime, minutesBetweenTimes, toDateKey } from '@/lib/dates';
+import {
+  formatDurationMinutes,
+  formatTime,
+  minutesBetweenTimes,
+  parseDateKey,
+  toDateKey,
+} from '@/lib/dates';
 import {
   addEvent,
   loadActivities,
@@ -20,19 +26,32 @@ import {
 } from '@/lib/storage';
 import type { Activity, EventKind } from '@/lib/types';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 type FeverMed = 'ibuprofen' | 'paracetamol';
+
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Godzina „GG:MM” jako data dzisiejsza z tą godziną (dla pola czasu). */
+function timeOnToday(value: string): Date {
+  const [hours, minutes] = value.split(':').map(Number);
+  const date = new Date();
+  date.setHours(hours || 0, minutes || 0, 0, 0);
+  return date;
+}
 
 const FEVER_MEDICATIONS: { id: FeverMed; label: string; icon: string }[] = [
   { id: 'ibuprofen', label: 'Ibuprofen', icon: '💊' },
   { id: 'paracetamol', label: 'Paracetamol', icon: '💊' },
 ];
 
-const DROP_OPTIONS = [
-  { id: 'vitamin-d', label: 'Witamina D' },
-  { id: 'vitamin-c', label: 'Witamina C' },
+type DropOption = { id: string; label: string; icon?: string; color?: string };
+
+const DROP_OPTIONS: DropOption[] = [
+  { id: 'vitamin-d', label: 'Witamina D', icon: '💧', color: '#3B82F6' },
+  { id: 'vitamin-c', label: 'Witamina C', icon: '🍊', color: '#F59E0B' },
+  { id: 'probiotic', label: 'Probiotyk', icon: '💊', color: '#8B5CF6' },
   { id: 'colic', label: 'Krople na kolkę' },
   { id: 'other', label: 'Inne' },
 ];
@@ -63,7 +82,6 @@ export default function LogScreen() {
     date?: string;
   }>();
 
-  const kind = (params.kind as EventKind) || 'milk';
   const liveActivities = useLiveData(loadActivities);
   const liveEvents = useLiveData(loadEvents);
   // Gdy wchodzimy z kalendarza / z listy czynności bez konkretnego `kind`,
@@ -72,26 +90,28 @@ export default function LogScreen() {
     !params.eventId && !params.kind && !params.activityId;
   const [time, setTime] = useState(new Date());
   const [endTime, setEndTime] = useState<Date | null>(null);
-  const [eventDate, setEventDate] = useState<Date>(() => {
-    if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
-      const [y, m, d] = params.date.split('-').map(Number);
-      return new Date(y, (m ?? 1) - 1, d);
-    }
-    return new Date();
-  });
+  const [eventDate, setEventDate] = useState<Date>(() =>
+    params.date && DATE_KEY_PATTERN.test(params.date)
+      ? parseDateKey(params.date)
+      : new Date()
+  );
   // useState czyta params.date tylko przy pierwszym renderze. Przy powrocie
   // do tego ekranu z innego dnia (albo po zmianie trasy) trzeba datę
   // przeliczyć, inaczej wpis trafi do dnia, w którym weszliśmy.
   useEffect(() => {
-    if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
-      const [y, m, d] = params.date.split('-').map(Number);
-      setEventDate(new Date(y, (m ?? 1) - 1, d));
+    if (params.date && DATE_KEY_PATTERN.test(params.date)) {
+      setEventDate(parseDateKey(params.date));
     }
   }, [params.date]);
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
-  const [dropKind, setDropKind] = useState(params.dropKind || 'vitamin-d');
+  // Przy dodawaniu można zaznaczyć kilka kropli naraz (np. witamina D
+  // i probiotyk); przy edycji jednego wpisu — tylko jedną.
+  const [selectedDropIds, setSelectedDropIds] = useState<string[]>(() => [
+    params.dropKind || 'vitamin-d',
+  ]);
   const [feverMed, setFeverMed] = useState<FeverMed | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const editingEvent = useMemo(
     () =>
@@ -102,39 +122,56 @@ export default function LogScreen() {
     [liveEvents, params.eventId]
   );
 
+  // Formularz edycji wypełniamy raz na wpis — kolejne odświeżenia listy
+  // (np. po zapisie na innym telefonie) nie mogą kasować tego, co wpisano.
+  const filledForEventId = useRef<string | null>(null);
   useEffect(() => {
-    if (!editingEvent) return;
-    setTime((() => {
-      const [hours, minutes] = editingEvent.time.split(':').map(Number);
-      const d = new Date();
-      d.setHours(hours ?? 0, minutes ?? 0, 0, 0);
-      return d;
-    })());
+    if (!editingEvent || filledForEventId.current === editingEvent.id) return;
+    filledForEventId.current = editingEvent.id;
+
+    setTime(timeOnToday(editingEvent.time));
+    setEventDate(
+      DATE_KEY_PATTERN.test(editingEvent.date)
+        ? parseDateKey(editingEvent.date)
+        : new Date()
+    );
     setAmount(editingEvent.amount ?? '');
     setNotes(editingEvent.notes ?? '');
-    if (editingEvent.dropKind) setDropKind(editingEvent.dropKind);
+    if (editingEvent.dropKind) setSelectedDropIds([editingEvent.dropKind]);
     if (editingEvent.feverMedication) {
       setFeverMed(editingEvent.feverMedication as FeverMed);
     }
     if (editingEvent.endTime) {
-      const [hours, minutes] = editingEvent.endTime.split(':').map(Number);
-      const d = new Date();
-      d.setHours(hours ?? 0, minutes ?? 0, 0, 0);
-      setEndTime(d);
+      setEndTime(timeOnToday(editingEvent.endTime));
     }
   }, [editingEvent]);
 
-  const isTemperature = params.activityId === 'temperature';
-  const isSleep = params.activityId === 'sleep';
+  // Edycja z widoku dnia przekazuje tylko `eventId` — rodzaj i czynność
+  // bierzemy wtedy z samego wpisu, a nie domyślnie „mleko”.
+  const activityId = params.activityId || editingEvent?.activityId;
+  const isTemperature = activityId === 'temperature';
+  const isSleep = activityId === 'sleep';
 
   const activity = useMemo(
     () =>
-      (liveActivities ?? []).find((item) => item.id === params.activityId) ??
-      null,
-    [liveActivities, params.activityId]
+      (liveActivities ?? []).find((item) => item.id === activityId) ?? null,
+    [liveActivities, activityId]
   );
 
-  const meta = activity ?? { ...FALLBACK[kind], id: kind, builtin: true, kind };
+  const kind: EventKind =
+    (params.kind as EventKind) || editingEvent?.kind || activity?.kind || 'milk';
+
+  const meta: Pick<Activity, 'id' | 'name' | 'icon' | 'unit' | 'color'> =
+    activity ??
+    (editingEvent
+      ? {
+          id: editingEvent.activityId,
+          name: editingEvent.title,
+          icon: editingEvent.icon,
+          color: editingEvent.color,
+          unit: editingEvent.unit,
+        }
+      : { ...FALLBACK[kind], id: activityId || kind });
 
   const title = useMemo(() => {
     if (editingEvent) return `Edytuj: ${editingEvent.title}`;
@@ -145,14 +182,62 @@ export default function LogScreen() {
     return `Dodaj: ${meta.name}`;
   }, [editingEvent, kind, meta.name, needsKindChoice]);
 
-  const switchActivity = (next: { id: string; kind?: EventKind }) => {
-    const query: string[] = [];
-    if (params.date) query.push(`date=${params.date}`);
-    query.push(`activityId=${encodeURIComponent(next.id)}`);
-    router.replace(`/log?${query.join('&')}` as Href);
+  const toggleDrop = (id: string) => {
+    if (editingEvent) {
+      setSelectedDropIds([id]);
+      return;
+    }
+    setSelectedDropIds((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id]
+    );
+  };
+
+  /** Nazwa, ikona i czynność dla danej pozycji kropli. */
+  const dropVisual = (id: string) => {
+    const option = DROP_OPTIONS.find((item) => item.id === id);
+    const linked = (liveActivities ?? []).find((item) => item.id === id);
+    return {
+      id,
+      activityId: linked?.id ?? meta.id,
+      title: option?.label ?? linked?.name ?? meta.name,
+      icon: linked?.icon ?? option?.icon ?? meta.icon,
+      color: linked?.color ?? option?.color ?? meta.color,
+    };
+  };
+
+  const switchActivity = (next: { id: string; kind: EventKind }) => {
+    const date =
+      params.date && DATE_KEY_PATTERN.test(params.date) ? params.date : undefined;
+
+    // Posiłek ma własny ekran z listą produktów BLW.
+    if (next.kind === 'meal') {
+      router.replace({
+        pathname: '/add-meal',
+        params: date ? { date } : {},
+      } as Href);
+      return;
+    }
+
+    // Rodzaj musi iść razem z czynnością — bez niego ekran zakładał
+    // „mleko” i np. kupa czy sen wymagały podania ilości w ml.
+    router.replace({
+      pathname: '/log',
+      params: {
+        kind: next.kind,
+        activityId: next.id,
+        ...(date ? { date } : {}),
+        ...(next.kind === 'drops' && next.id !== 'drops'
+          ? { dropKind: next.id }
+          : {}),
+      },
+    } as Href);
   };
 
   const save = async () => {
+    if (saving) return;
+
     if (kind === 'milk' && !amount.trim()) {
       Alert.alert('Podaj ilość', 'Wpisz ilość mleka w ml.');
       return;
@@ -180,10 +265,30 @@ export default function LogScreen() {
         ? String(sleepMinutes)
         : amount.trim() || undefined;
 
-    const selectedDrop = DROP_OPTIONS.find((item) => item.id === dropKind);
-    const titleForEvent =
-      kind === 'drops' ? selectedDrop?.label ?? 'Krople' : meta.name;
+    if (kind === 'drops' && selectedDropIds.length === 0) {
+      Alert.alert('Wybierz krople', 'Zaznacz przynajmniej jedną pozycję.');
+      return;
+    }
 
+    // Każda zaznaczona pozycja (np. witamina D + probiotyk) to osobny wpis,
+    // dzięki temu podsumowanie witaminy D dalej liczy się poprawnie.
+    const drops = kind === 'drops' ? selectedDropIds.map(dropVisual) : [];
+    const titleForEvent =
+      kind === 'drops'
+        ? drops.map((drop) => drop.title).join(', ')
+        : meta.name;
+
+    const shared = {
+      time: formatTime(time),
+      date: toDateKey(eventDate),
+      endTime: isSleep && endTime ? formatTime(endTime) : undefined,
+      amount: amountForSave,
+      unit: isSleep ? 'min' : kind === 'drops' || kind === 'poop' ? undefined : meta.unit,
+      notes: notes.trim() || undefined,
+      feverMedication: isTemperature && feverMed ? feverMed : undefined,
+    };
+
+    setSaving(true);
     try {
       const [user, childProfile] = await Promise.all([
         loadUser(),
@@ -196,35 +301,39 @@ export default function LogScreen() {
         undefined;
 
       if (editingEvent) {
+        const drop = drops[0];
         await updateEvent({
           ...editingEvent,
-          title: titleForEvent,
-          icon: meta.icon,
-          color: meta.color,
-          time: formatTime(time),
-          endTime: isSleep && endTime ? formatTime(endTime) : undefined,
-          amount: amountForSave,
-          unit: isSleep ? 'min' : kind === 'drops' || kind === 'poop' ? undefined : meta.unit,
-          notes: notes.trim() || undefined,
-          dropKind: kind === 'drops' ? dropKind : undefined,
-          feverMedication: isTemperature && feverMed ? feverMed : undefined,
+          ...shared,
+          activityId: drop?.activityId ?? editingEvent.activityId,
+          title: drop?.title ?? meta.name,
+          icon: drop?.icon ?? meta.icon,
+          color: drop?.color ?? meta.color,
+          dropKind: drop?.id,
         });
+      } else if (kind === 'drops') {
+        for (const drop of drops) {
+          await addEvent({
+            ...shared,
+            id: newId(),
+            kind,
+            activityId: drop.activityId,
+            title: drop.title,
+            icon: drop.icon,
+            color: drop.color,
+            dropKind: drop.id,
+            author,
+          });
+        }
       } else {
         await addEvent({
+          ...shared,
           id: newId(),
           kind,
           activityId: meta.id,
-          title: titleForEvent,
+          title: meta.name,
           icon: meta.icon,
           color: meta.color,
-          time: formatTime(time),
-          date: toDateKey(eventDate),
-          endTime: isSleep && endTime ? formatTime(endTime) : undefined,
-          amount: amountForSave,
-          unit: isSleep ? 'min' : kind === 'drops' || kind === 'poop' ? undefined : meta.unit,
-          notes: notes.trim() || undefined,
-          dropKind: kind === 'drops' ? dropKind : undefined,
-          feverMedication: isTemperature && feverMed ? feverMed : undefined,
           author,
         });
       }
@@ -238,8 +347,15 @@ export default function LogScreen() {
               : router.navigate('/(tabs)' as Href),
         },
       ]);
-    } catch {
-      Alert.alert('Błąd zapisu', 'Nie udało się zapisać zdarzenia.');
+    } catch (error) {
+      Alert.alert(
+        'Błąd zapisu',
+        error instanceof Error && error.message
+          ? error.message
+          : 'Nie udało się zapisać zdarzenia.'
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -292,23 +408,38 @@ export default function LogScreen() {
           <FormHero icon={meta.icon} />
 
           {kind === 'drops' && (
-            <View style={styles.options}>
-              {DROP_OPTIONS.map((option) => {
-                const selected = dropKind === option.id;
-                return (
-                  <Pressable
-                    key={option.id}
-                    style={[styles.option, selected && styles.optionSelected]}
-                    onPress={() => setDropKind(option.id)}
-                  >
-                    <Text style={styles.optionLabel}>{option.label}</Text>
-                    <View style={[styles.radio, selected && styles.radioSelected]}>
-                      {selected ? <Text style={styles.check}>✓</Text> : null}
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <>
+              <Text style={styles.pickHint}>
+                {editingEvent
+                  ? 'Wybierz, co zostało podane:'
+                  : 'Zaznacz wszystko, co zostało podane — możesz kilka naraz:'}
+              </Text>
+              <View style={styles.options}>
+                {DROP_OPTIONS.map((option) => {
+                  const selected = selectedDropIds.includes(option.id);
+                  return (
+                    <Pressable
+                      key={option.id}
+                      style={[styles.option, selected && styles.optionSelected]}
+                      onPress={() => toggleDrop(option.id)}
+                    >
+                      <Text style={styles.optionIcon}>
+                        {dropVisual(option.id).icon}
+                      </Text>
+                      <Text style={styles.optionLabel}>{option.label}</Text>
+                      <View
+                        style={[
+                          editingEvent ? styles.radio : styles.checkbox,
+                          selected && styles.radioSelected,
+                        ]}
+                      >
+                        {selected ? <Text style={styles.check}>✓</Text> : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
           )}
 
           <DateField
@@ -397,10 +528,12 @@ export default function LogScreen() {
                           try {
                             await removeEvent(editingEvent.id);
                             router.back();
-                          } catch {
+                          } catch (error) {
                             Alert.alert(
                               'Błąd',
-                              'Nie udało się usunąć wpisu.'
+                              error instanceof Error && error.message
+                                ? error.message
+                                : 'Nie udało się usunąć wpisu.'
                             );
                           }
                         })();
@@ -465,6 +598,15 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
+    borderWidth: 2,
+    borderColor: Palette.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
     borderWidth: 2,
     borderColor: Palette.border,
     alignItems: 'center',

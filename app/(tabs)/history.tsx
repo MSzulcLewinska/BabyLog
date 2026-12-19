@@ -1,5 +1,6 @@
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
+import { useTodayKey } from '@/hooks/use-now';
 import { buildMonthGrid, formatMonthYear, toDateKey } from '@/lib/dates';
 import { loadEvents, loadPlans } from '@/lib/storage';
 import type { LogEvent } from '@/lib/types';
@@ -18,7 +19,7 @@ const PLAN_COLOR = '#F59E0B';
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
-  const todayKey = toDateKey(new Date());
+  const todayKey = useTodayKey();
 
   const [cursor, setCursor] = useState(() => {
     const now = new Date();

@@ -390,68 +390,327 @@ function measurementToRow(
   };
 }
 
+// ---------- Pobieranie stronami ----------
+
+// Supabase (PostgREST) zwraca domyślnie najwyżej 1000 wierszy na jedno
+// zapytanie. Wcześniej wpisy pobieraliśmy jednym zapytaniem posortowanym od
+// najstarszych — po przekroczeniu 1000 wpisów nowe zapisywały się w chmurze,
+// ale aplikacja ich nie pobierała i znikały z „Dzisiaj”. Pobieramy więc
+// kolejne strony, aż dostaniemy wszystkie wiersze.
+const PAGE_SIZE = 1000;
+const MAX_PAGES = 500;
+
+type PageResult<T> = {
+  data: T[] | null;
+  error: unknown;
+  count?: number | null;
+};
+
+async function fetchAllRows<T>(
+  fetchPage: (from: number, to: number, withCount: boolean) => PromiseLike<PageResult<T>>
+): Promise<T[]> {
+  const rows: T[] = [];
+  let total: number | null = null;
+
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const from = rows.length;
+    const { data, error, count } = await fetchPage(
+      from,
+      from + PAGE_SIZE - 1,
+      page === 0
+    );
+
+    if (error) {
+      throw error;
+    }
+
+    if (page === 0 && typeof count === 'number') {
+      total = count;
+    }
+
+    const batch = data ?? [];
+    rows.push(...batch);
+
+    if (batch.length === 0) break;
+    // Gdy znamy liczbę wierszy, nie polegamy na rozmiarze strony — limit
+    // w projekcie Supabase mógł zostać ustawiony niżej niż 1000.
+    if (total !== null ? rows.length >= total : batch.length < PAGE_SIZE) break;
+  }
+
+  return rows;
+}
+
+function uniqueById<T extends { id: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
+// ---------- Zapis do chmury: błędy sieci vs odrzucenie ----------
+
+type CloudWriteResult = {
+  error: { message: string; code?: string } | null;
+  status: number;
+};
+
+/** Brak sieci (status 0) albo chwilowa awaria serwera — warto spróbować później. */
+function isTransientStatus(status: number): boolean {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+function describeWriteError(error: { message: string; code?: string }): string {
+  if (error.code === '42501' || /row-level security/i.test(error.message)) {
+    return 'Nie masz uprawnień do dodawania wpisów dla tego dziecka (rola obserwatora). Poproś rodzica o zmianę roli na opiekuna.';
+  }
+  return `Serwer odrzucił zapis: ${error.message}`;
+}
+
+async function runCloudWrite(
+  write: () => PromiseLike<CloudWriteResult>
+): Promise<CloudWriteResult> {
+  try {
+    return await write();
+  } catch (e) {
+    return {
+      error: { message: e instanceof Error ? e.message : String(e) },
+      status: 0,
+    };
+  }
+}
+
+// ---------- Zdarzenia: kolejka zmian zrobionych bez sieci ----------
+
+// Wpis dodany bez internetu trafiał tylko do cache, a pierwsze udane
+// pobranie z chmury nadpisywało cache — wpis przepadał. Teraz takie zmiany
+// czekają w kolejce i są wysyłane przy następnym pobraniu wpisów.
+const PENDING_EVENTS_KEY = 'babylog_pending_events';
+
+type PendingEventOp =
+  | { type: 'upsert'; childId: string; event: LogEvent }
+  | { type: 'delete'; childId: string; eventId: string };
+
+function pendingOpEventId(op: PendingEventOp): string {
+  return op.type === 'upsert' ? op.event.id : op.eventId;
+}
+
+let pendingLock: Promise<unknown> = Promise.resolve();
+
+/** Kolejka jest w AsyncStorage — zmiany robimy po kolei, żeby się nie nadpisały. */
+function withPendingLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = pendingLock.then(task, task);
+  pendingLock = run.catch(() => undefined);
+  return run;
+}
+
+async function readPendingOps(): Promise<PendingEventOp[]> {
+  const ops = await readCache<PendingEventOp[]>(PENDING_EVENTS_KEY, []);
+  return Array.isArray(ops) ? ops : [];
+}
+
+async function queuePendingOp(op: PendingEventOp): Promise<void> {
+  await withPendingLock(async () => {
+    const ops = await readPendingOps();
+    const id = pendingOpEventId(op);
+    // Liczy się tylko ostatnia zmiana danego wpisu.
+    const rest = ops.filter(
+      (item) => !(item.childId === op.childId && pendingOpEventId(item) === id)
+    );
+    await writeCache(PENDING_EVENTS_KEY, [...rest, op]);
+  });
+}
+
+async function flushPendingEvents(session: DeviceSession): Promise<void> {
+  await withPendingLock(async () => {
+    const ops = await readPendingOps();
+    const mine = ops.filter((op) => op.childId === session.childId);
+    if (mine.length === 0) return;
+
+    const db = clientFor(session);
+    const finished = new Set<PendingEventOp>();
+
+    for (const op of mine) {
+      const result = await runCloudWrite(() =>
+        op.type === 'upsert'
+          ? db
+              .from('events')
+              .upsert(eventToRow(op.event, session.childId), {
+                onConflict: 'id,child_id',
+              })
+          : db
+              .from('events')
+              .delete()
+              .eq('id', op.eventId)
+              .eq('child_id', session.childId)
+      );
+
+      // Nadal brak sieci — reszta poczeka na kolejną próbę.
+      if (result.error && isTransientStatus(result.status)) break;
+
+      // Wysłane albo trwale odrzucone przez serwer (np. brak uprawnień) —
+      // ponawianie nic nie da, więc zdejmujemy z kolejki.
+      finished.add(op);
+    }
+
+    if (finished.size > 0) {
+      await writeCache(
+        PENDING_EVENTS_KEY,
+        ops.filter((op) => !finished.has(op))
+      );
+    }
+  });
+}
+
+function applyPendingOps(
+  events: LogEvent[],
+  ops: PendingEventOp[],
+  childId: string
+): LogEvent[] {
+  let result = events;
+
+  for (const op of ops) {
+    if (op.childId !== childId) continue;
+
+    if (op.type === 'delete') {
+      result = result.filter((event) => event.id !== op.eventId);
+    } else if (result.some((event) => event.id === op.event.id)) {
+      result = result.map((event) =>
+        event.id === op.event.id ? op.event : event
+      );
+    } else {
+      result = [...result, op.event];
+    }
+  }
+
+  return result;
+}
+
 // ---------- Zdarzenia ----------
 
-export async function loadEvents(): Promise<LogEvent[]> {
+// Każdy ekran z `useLiveData(loadEvents)` odświeża się po każdej zmianie —
+// zamiast kilku równoległych pobrań wszystkich stron robimy jedno wspólne.
+// Licznik zmian pilnuje, żeby pobranie rozpoczęte przed zapisem nie
+// nadpisało nowszych danych.
+let eventsGeneration = 0;
+let eventsRequest: { generation: number; promise: Promise<LogEvent[]> } | null = null;
+
+function markEventsChanged(): void {
+  eventsGeneration += 1;
+}
+
+export function loadEvents(): Promise<LogEvent[]> {
+  if (eventsRequest && eventsRequest.generation === eventsGeneration) {
+    return eventsRequest.promise;
+  }
+
+  const generation = eventsGeneration;
+  const promise: Promise<LogEvent[]> = fetchEvents(generation).finally(() => {
+    if (eventsRequest?.promise === promise) {
+      eventsRequest = null;
+    }
+  });
+  eventsRequest = { generation, promise };
+  return promise;
+}
+
+async function fetchEvents(generation: number): Promise<LogEvent[]> {
   if (!isSupabaseConfigured()) {
     return readCache<LogEvent[]>(EVENTS_KEY, []);
   }
 
   try {
     const session = await requireSession();
-    const { data, error } = await clientFor(session)
-      .from('events')
-      .select('*')
-      .eq('child_id', session.childId)
-      .order('created_at');
+    await flushPendingEvents(session);
 
-    if (error) {
-      throw error;
+    const db = clientFor(session);
+    const rows = await fetchAllRows<EventRow>((from, to, withCount) =>
+      db
+        .from('events')
+        .select('*', withCount ? { count: 'exact' } : undefined)
+        .eq('child_id', session.childId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
+
+    const events = applyPendingOps(
+      uniqueById(rows.map(rowToEvent)),
+      await readPendingOps(),
+      session.childId
+    );
+
+    // W trakcie pobierania mogła zajść zmiana (nowy wpis, inne dziecko) —
+    // wtedy nie nadpisujemy cache starszymi danymi.
+    const active = await loadSession();
+    if (
+      generation === eventsGeneration &&
+      active?.childId === session.childId
+    ) {
+      await writeCache(EVENTS_KEY, events);
     }
 
-    const events = ((data ?? []) as unknown as EventRow[]).map(rowToEvent);
-    await writeCache(EVENTS_KEY, events);
     return events;
   } catch {
     return readCache<LogEvent[]>(EVENTS_KEY, []);
   }
 }
 
-export async function addEvent(event: LogEvent): Promise<void> {
-  try {
-    const session = await requireSession();
-    const { error } = await clientFor(session)
-      .from('events')
-      .insert(eventToRow(event, session.childId));
+/**
+ * Wysyła zmianę wpisu do chmury. Bez sieci zmiana trafia do kolejki;
+ * odrzucenie przez serwer (np. brak uprawnień) kończy się błędem,
+ * który ekran pokazuje użytkownikowi — wpis nie „znika” po cichu.
+ */
+async function pushEventChange(
+  op: { type: 'upsert'; event: LogEvent } | { type: 'delete'; eventId: string }
+): Promise<void> {
+  if (!isSupabaseConfigured()) return;
 
-    if (error) {
-      throw error;
-    }
-  } catch {
-    // offline — zostaje w cache, sync przy następnym uruchomieniu
+  const session = await loadSession();
+  if (!session) return; // tryb lokalny — tylko cache
+
+  const db = clientFor(session);
+  const result = await runCloudWrite(() =>
+    op.type === 'upsert'
+      ? db
+          .from('events')
+          .upsert(eventToRow(op.event, session.childId), {
+            onConflict: 'id,child_id',
+          })
+      : db
+          .from('events')
+          .delete()
+          .eq('id', op.eventId)
+          .eq('child_id', session.childId)
+  );
+
+  if (!result.error) return;
+
+  if (isTransientStatus(result.status)) {
+    await queuePendingOp({ ...op, childId: session.childId });
+    return;
   }
 
+  throw new Error(describeWriteError(result.error));
+}
+
+export async function addEvent(event: LogEvent): Promise<void> {
+  await pushEventChange({ type: 'upsert', event });
+
+  markEventsChanged();
   const events = await readCache<LogEvent[]>(EVENTS_KEY, []);
-  await writeCache(EVENTS_KEY, [...events, event]);
+  await writeCache(EVENTS_KEY, [
+    ...events.filter((item) => item.id !== event.id),
+    event,
+  ]);
   notifyDataChanged();
 }
 
 export async function removeEvent(eventId: string): Promise<void> {
-  try {
-    const session = await requireSession();
-    const { error } = await clientFor(session)
-      .from('events')
-      .delete()
-      .eq('id', eventId)
-      .eq('child_id', session.childId);
+  await pushEventChange({ type: 'delete', eventId });
 
-    if (error) {
-      throw error;
-    }
-  } catch {
-    // offline
-  }
-
+  markEventsChanged();
   const events = await readCache<LogEvent[]>(EVENTS_KEY, []);
   await writeCache(
     EVENTS_KEY,
@@ -461,21 +720,9 @@ export async function removeEvent(eventId: string): Promise<void> {
 }
 
 export async function updateEvent(event: LogEvent): Promise<void> {
-  try {
-    const session = await requireSession();
-    const { error } = await clientFor(session)
-      .from('events')
-      .update(eventToRow(event, session.childId))
-      .eq('id', event.id)
-      .eq('child_id', session.childId);
+  await pushEventChange({ type: 'upsert', event });
 
-    if (error) {
-      throw error;
-    }
-  } catch {
-    // offline
-  }
-
+  markEventsChanged();
   const events = await readCache<LogEvent[]>(EVENTS_KEY, []);
   await writeCache(
     EVENTS_KEY,
@@ -856,6 +1103,7 @@ export async function listChildren(): Promise<ChildSummary[]> {
 
 export async function switchChild(childId: string): Promise<void> {
   await setActiveChild(childId);
+  markEventsChanged();
   await AsyncStorage.multiRemove([
     CHILD_KEY,
     EVENTS_KEY,
@@ -887,6 +1135,7 @@ export async function removeLocalChild(childId: string): Promise<void> {
     }
   }
 
+  markEventsChanged();
   await AsyncStorage.multiRemove([
     CHILD_KEY,
     EVENTS_KEY,
@@ -906,17 +1155,18 @@ export async function loadPlans(): Promise<Plan[]> {
 
   try {
     const session = await requireSession();
-    const { data, error } = await clientFor(session)
-      .from('plans')
-      .select('*')
-      .eq('child_id', session.childId)
-      .order('created_at');
+    const db = clientFor(session);
+    const rows = await fetchAllRows<PlanRow>((from, to, withCount) =>
+      db
+        .from('plans')
+        .select('*', withCount ? { count: 'exact' } : undefined)
+        .eq('child_id', session.childId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
 
-    if (error) {
-      throw error;
-    }
-
-    const plans = ((data ?? []) as unknown as PlanRow[]).map(rowToPlan);
+    const plans = uniqueById(rows.map(rowToPlan));
     await writeCache(PLANS_KEY, plans);
     return plans;
   } catch {
@@ -976,18 +1226,18 @@ export async function loadMeasurements(): Promise<Measurement[]> {
 
   try {
     const session = await requireSession();
-    const { data, error } = await clientFor(session)
-      .from('measurements')
-      .select('*')
-      .eq('child_id', session.childId)
-      .order('date', { ascending: true });
+    const db = clientFor(session);
+    const rows = await fetchAllRows<MeasurementRow>((from, to, withCount) =>
+      db
+        .from('measurements')
+        .select('*', withCount ? { count: 'exact' } : undefined)
+        .eq('child_id', session.childId)
+        .order('date', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
 
-    if (error) {
-      throw error;
-    }
-
-    const measurements = ((data ?? []) as unknown as MeasurementRow[])
-      .map(rowToMeasurement)
+    const measurements = uniqueById(rows.map(rowToMeasurement))
       .sort((a, b) => a.date.localeCompare(b.date));
     await writeCache(MEASUREMENTS_KEY, measurements);
     return measurements;
@@ -1504,6 +1754,7 @@ export async function createChildWithOwner(
 
   await writeCache(CHILD_KEY, profile);
   await writeCache(ACTIVITIES_KEY, DEFAULT_ACTIVITIES);
+  markEventsChanged();
   await writeCache(EVENTS_KEY, []);
   await writeCache(PLANS_KEY, []);
   notifyDataChanged();
@@ -1567,6 +1818,7 @@ export async function joinByCode(
     secret: result.out_secret,
   });
 
+  markEventsChanged();
   notifyDataChanged();
 
   const { registerPushToken } = await import('@/lib/notifications');
@@ -2045,11 +2297,13 @@ export async function deleteAccountData(): Promise<void> {
   }
 
   // Wyczyść lokalną pamięć podręczną zachowując sesje pozostałych dzieci.
+  markEventsChanged();
   await AsyncStorage.multiRemove([
     CHILD_KEY,
     EVENTS_KEY,
     ACTIVITIES_KEY,
     PLANS_KEY,
+    MEASUREMENTS_KEY,
     USER_KEY,
     MIGRATED_KEY,
     PLAN_NOTIFS_KEY,

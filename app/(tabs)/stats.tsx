@@ -1,6 +1,7 @@
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
-import { lastNDates } from '@/lib/dates';
+import { useTodayKey } from '@/hooks/use-now';
+import { lastNDates, parseDateKey } from '@/lib/dates';
 import { loadEvents } from '@/lib/storage';
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -10,7 +11,8 @@ export default function StatsScreen() {
   const insets = useSafeAreaInsets();
   const events = useLiveData(loadEvents) ?? [];
 
-  const days = lastNDates(7);
+  const todayKey = useTodayKey();
+  const days = useMemo(() => lastNDates(7, parseDateKey(todayKey)), [todayKey]);
   const milkByDay = days.map((date) =>
     events
       .filter((event) => event.date === date && event.kind === 'milk')

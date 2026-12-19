@@ -1,7 +1,8 @@
 import { EventTimeline } from '@/components/event-timeline';
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
-import { formatLongDate, toDateKey } from '@/lib/dates';
+import { useCurrentMinute } from '@/hooks/use-now';
+import { formatLongDate, parseDateKey } from '@/lib/dates';
 import { syncPlanNotifications } from '@/lib/notifications';
 import { describeReminder } from '@/lib/reminders';
 import { loadChild, loadEvents, loadPlans, removeEvent } from '@/lib/storage';
@@ -30,9 +31,9 @@ export default function HomeScreen() {
     }
   }, [livePlans]);
 
-  const now = useMemo(() => new Date(), []);
-  const todayKey = toDateKey(now);
-  const nowTime = now.toTimeString().slice(0, 5);
+  // Ekran żyje od uruchomienia aplikacji — data musi się odświeżać po
+  // północy i po powrocie z tła, inaczej nowe wpisy trafiają do „jutra”.
+  const { dateKey: todayKey, time: nowTime } = useCurrentMinute();
 
   const upcomingPlans = useMemo(() => {
     return (livePlans ?? [])
@@ -70,7 +71,14 @@ export default function HomeScreen() {
         {
           text: 'Usuń',
           style: 'destructive',
-          onPress: () => void removeEvent(eventId),
+          onPress: () => {
+            removeEvent(eventId).catch((error: unknown) => {
+              Alert.alert(
+                'Nie udało się usunąć',
+                error instanceof Error ? error.message : 'Spróbuj ponownie.'
+              );
+            });
+          },
         },
       ]
     );
@@ -100,13 +108,15 @@ export default function HomeScreen() {
               ) : (
                 <View style={styles.avatar}>
                   <Text style={styles.avatarText}>
-                    {(child?.name ?? 'R').charAt(0)}
+                    {(child?.name ?? '').charAt(0)}
                   </Text>
                 </View>
               )}
               <View>
-                <Text style={styles.babyName}>{child?.name ?? 'Róża'}</Text>
-                <Text style={styles.date}>{formatLongDate(new Date())}</Text>
+                <Text style={styles.babyName}>{child?.name ?? ''}</Text>
+                <Text style={styles.date}>
+                  {formatLongDate(parseDateKey(todayKey))}
+                </Text>
               </View>
             </Pressable>
             <View style={styles.headerButtons}>
