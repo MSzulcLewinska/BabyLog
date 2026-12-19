@@ -36,7 +36,14 @@ export default function EventDetailScreen() {
           text: 'Usuń',
           style: 'destructive',
           onPress: () => {
-            void removeEvent(event.id).then(() => router.back());
+            removeEvent(event.id).then(
+              () => router.back(),
+              (error: unknown) =>
+                Alert.alert(
+                  'Nie udało się usunąć',
+                  error instanceof Error ? error.message : 'Spróbuj ponownie.'
+                )
+            );
           },
         },
       ]

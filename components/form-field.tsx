@@ -1,6 +1,5 @@
 import { Palette } from '@/constants/theme';
-import { notifyFieldFocused } from '@/lib/keyboard-focus';
-import { useRef } from 'react';
+import { requestFocusedFieldVisible } from '@/lib/keyboard-focus';
 import {
   StyleSheet,
   Text,
@@ -13,35 +12,32 @@ type FormFieldProps = TextInputProps & {
   label: string;
 };
 
-export function FormField({ label, style, multiline, onFocus, ...props }: FormFieldProps) {
-  const wrapRef = useRef<View>(null);
-
-  const reportPosition = () => {
-    const node = wrapRef.current;
-    if (!node) return;
-
-    // `measure` na zwiniętym (collapsable) View zwraca same zera —
-    // wtedy formularz przewijał się na samą górę. Dodatkowo
-    // odrzucamy niepoprawny pomiar zamiast go używać.
-    node.measureInWindow((_x, pageY, _width, height) => {
-      if (!Number.isFinite(pageY) || !Number.isFinite(height)) return;
-      if (pageY <= 0 || height <= 0) return;
-      notifyFieldFocused({ pageY, height });
-    });
-  };
-
+export function FormField({
+  label,
+  style,
+  multiline,
+  onFocus,
+  onContentSizeChange,
+  ...props
+}: FormFieldProps) {
   return (
-    <View ref={wrapRef} collapsable={false}>
+    <View>
       <Text style={styles.label}>{label}</Text>
       <TextInput
         placeholderTextColor={Palette.textMuted}
         multiline={multiline}
         onFocus={(event) => {
-          // Najpierw pokazujemy klawiaturę, potem (po przeliczeniu układu)
-          // mierzymy pole, żeby przewinąć dokładnie tam.
-          requestAnimationFrame(() => reportPosition());
-          setTimeout(reportPosition, 250);
+          // Gdy klawiatura już jest otwarta (przejście z innego pola),
+          // formularz od razu przewija do tego pola. Przy pierwszym
+          // otwarciu klawiatury robi to po zdarzeniu klawiatury.
+          requestFocusedFieldVisible();
           onFocus?.(event);
+        }}
+        onContentSizeChange={(event) => {
+          // Notatka rośnie z każdą linijką — pilnujemy, żeby kursor nie
+          // schował się pod klawiaturą.
+          if (multiline) requestFocusedFieldVisible();
+          onContentSizeChange?.(event);
         }}
         style={[styles.input, multiline && styles.multiline, style]}
         {...props}

@@ -13,6 +13,7 @@ import { currentUserRole } from '@/lib/storage';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -67,12 +68,21 @@ export default function DietScreen() {
     );
   };
 
+  // Zapis listy BLW idzie prosto do chmury — bez sieci kończy się błędem,
+  // który wcześniej przepadał po cichu (przycisk „nic nie robił”).
+  const showSaveError = () => {
+    Alert.alert(
+      'Nie udało się zapisać',
+      'Sprawdź połączenie z internetem i spróbuj ponownie.'
+    );
+  };
+
   const toggle = (item: DietItem, status: 'given' | 'wait') => {
     if (isObserver) {
       blockObserver();
       return;
     }
-    void setDietStatus(item.id, status);
+    setDietStatus(item.id, status).catch(showSaveError);
   };
 
   const removeCustom = (item: DietItem) => {
@@ -89,7 +99,9 @@ export default function DietScreen() {
         {
           text: 'Usuń',
           style: 'destructive',
-          onPress: () => void removeDietProduct(item.id),
+          onPress: () => {
+            removeDietProduct(item.id).catch(showSaveError);
+          },
         },
       ]
     );
@@ -111,8 +123,9 @@ export default function DietScreen() {
       Alert.alert('Podaj nazwę', 'Nazwa produktu jest wymagana.');
       return;
     }
-    void addDietProduct(modalCategory, newName, newIcon).then(() =>
-      setModalOpen(false)
+    addDietProduct(modalCategory, newName, newIcon).then(
+      () => setModalOpen(false),
+      showSaveError
     );
   };
 
@@ -218,6 +231,9 @@ export default function DietScreen() {
         animationType="slide"
         onRequestClose={() => setModalOpen(false)}
       >
+        {/* Okienko podjeżdża nad klawiaturę, żeby pole nazwy i przyciski
+            nie chowały się pod nią. */}
+        <KeyboardAvoidingView style={styles.modalKeyboard} behavior="padding">
         <Pressable style={styles.modalBackdrop} onPress={() => setModalOpen(false)}>
           <Pressable style={styles.modalCard} onPress={() => {}}>
             <Text style={styles.modalTitle}>Dodaj własny produkt</Text>
@@ -256,6 +272,7 @@ export default function DietScreen() {
             </View>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -375,6 +392,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: Palette.greenDark,
+  },
+  modalKeyboard: {
+    flex: 1,
   },
   modalBackdrop: {
     flex: 1,

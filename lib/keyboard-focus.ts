@@ -1,19 +1,17 @@
-export type FieldFocusInfo = {
-  pageY: number;
-  height: number;
-};
-
-type Listener = (info: FieldFocusInfo) => void;
+type Listener = () => void;
 
 const listeners = new Set<Listener>();
 
 /**
- * FormField zgłasza pozycję na ekranie po focusie, a KeyboardAwareForm
- * przewija tak, żeby pole zostało nad klawiaturą.
+ * FormField prosi o pokazanie aktywnego pola (po focusie i gdy pole
+ * rośnie przy pisaniu), a KeyboardAwareForm przewija tak, żeby pole
+ * zostało nad klawiaturą. Pozycję pola formularz mierzy sam, w chwili
+ * przewijania — zapamiętana wcześniej pozycja była nieaktualna po
+ * pierwszym przewinięciu i widok „uciekał” przy kolejnych zdarzeniach.
  */
-export function notifyFieldFocused(info: FieldFocusInfo): void {
+export function requestFocusedFieldVisible(): void {
   for (const listener of listeners) {
-    listener(info);
+    listener();
   }
 }
 

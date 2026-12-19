@@ -11,9 +11,9 @@ import {
   setDietStatus,
   type DietItem,
 } from '@/lib/diet';
-import { formatTime, toDateKey } from '@/lib/dates';
+import { formatLongDate, formatTime, parseDateKey, toDateKey } from '@/lib/dates';
 import { addEvent, newId } from '@/lib/storage';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
@@ -41,6 +41,12 @@ function isValidTime(value: string): boolean {
 }
 
 export default function AddMealScreen() {
+  const params = useLocalSearchParams<{ date?: string }>();
+  // Z kalendarza przychodzi konkretny dzień; bez niego posiłek jest z dziś.
+  const fixedDateKey =
+    typeof params.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.date)
+      ? params.date
+      : null;
   const items = useLiveData(loadDiet) ?? [];
   const insets = useSafeAreaInsets();
 
@@ -92,25 +98,42 @@ export default function AddMealScreen() {
         id: newId(),
         kind: 'meal',
         activityId: 'meal',
-        title: parts.map((part) => part.title).join(', '),
+        title,
         icon: parts.length === 1 ? parts[0].icon : '🍽️',
         color: MEAL_COLOR,
         time: formatTime(time),
-        date: toDateKey(new Date()),
+        date: fixedDateKey ?? toDateKey(new Date()),
         amount: amountTrimmed || undefined,
       });
-
-      // zaznaczone produkty dostają status „dane”, żeby lista BLW się zgadzała
-      await Promise.all(
-        selectedItems.map((item) => setDietStatus(item.id, 'given'))
-      );
-
-      Alert.alert('Zapisano posiłek', `Dodano: ${title}.`, [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
-    } finally {
+    } catch (error) {
       setSaving(false);
+      Alert.alert(
+        'Błąd zapisu',
+        error instanceof Error && error.message
+          ? error.message
+          : 'Nie udało się zapisać posiłku.'
+      );
+      return;
     }
+
+    // Zaznaczone produkty dostają status „Dane”, żeby lista BLW się
+    // zgadzała. `setDietStatus` przełącza status, więc pomijamy te, które
+    // już są „Dane” — inaczej dodanie posiłku kasowało im ten status.
+    // To dodatek do posiłku: jego błąd nie może zgubić potwierdzenia.
+    try {
+      await Promise.all(
+        selectedItems
+          .filter((item) => item.status !== 'given')
+          .map((item) => setDietStatus(item.id, 'given'))
+      );
+    } catch {
+      // status BLW odświeży się przy następnej zmianie listy
+    }
+
+    setSaving(false);
+    Alert.alert('Zapisano posiłek', `Dodano: ${title}.`, [
+      { text: 'OK', onPress: () => router.back() },
+    ]);
   };
 
   return (
@@ -132,6 +155,11 @@ export default function AddMealScreen() {
             Zaznacz, co dziecko zjadło. Posiłek pojawi się w dzienniku tego
             dnia, a produkty dostaną status „Dane”.
           </Text>
+          {fixedDateKey && fixedDateKey !== toDateKey(new Date()) ? (
+            <Text style={[styles.introText, styles.introDate]}>
+              📅 {formatLongDate(parseDateKey(fixedDateKey))}
+            </Text>
+          ) : null}
         </View>
 
         {DIET_CATEGORIES.map((category) => {
@@ -254,6 +282,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: Palette.textSecondary,
+  },
+  introDate: {
+    marginTop: 6,
+    fontWeight: '700',
+    color: Palette.text,
   },
   section: {
     marginBottom: 20,
