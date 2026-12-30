@@ -221,6 +221,8 @@ type EventRow = {
   fever_medication: string | null;
   end_time: string | null;
   author: string | null;
+  /** Tylko do odczytu — przy zapisie nadaje je baza. */
+  created_at?: string;
 };
 
 type PlanRow = {
@@ -284,6 +286,7 @@ function rowToEvent(row: EventRow): LogEvent {
       : undefined,
     endTime: row.end_time ?? undefined,
     author: row.author ?? undefined,
+    createdAt: row.created_at,
   };
 }
 
@@ -613,6 +616,14 @@ export function loadEvents(): Promise<LogEvent[]> {
   });
   eventsRequest = { generation, promise };
   return promise;
+}
+
+/**
+ * Wpisy zapamiętane w telefonie, bez czekania na sieć. Każda zmiana trafia
+ * tam od razu, więc ekran może ją pokazać, zanim odpowie chmura.
+ */
+export function loadCachedEvents(): Promise<LogEvent[]> {
+  return readCache<LogEvent[]>(EVENTS_KEY, []);
 }
 
 async function fetchEvents(generation: number): Promise<LogEvent[]> {

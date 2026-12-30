@@ -1,6 +1,7 @@
 import KeyboardAwareForm from '@/components/KeyboardAwareForm';
 import { BackHeader } from '@/components/back-header';
 import { FormField } from '@/components/form-field';
+import { MealAmountField } from '@/components/meal-amount-field';
 import { PrimaryButton } from '@/components/primary-button';
 import { TimeField } from '@/components/time-field';
 import { Palette } from '@/constants/theme';
@@ -8,6 +9,8 @@ import { useLiveData } from '@/hooks/use-live-data';
 import {
   DIET_CATEGORIES,
   loadDiet,
+  OWN_MEALS_CATEGORY_ID,
+  saveOwnMeal,
   setDietStatus,
   type DietItem,
 } from '@/lib/diet';
@@ -27,8 +30,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const MEAL_COLOR = '#F59E0B';
 
 const MEAL_ICONS = ['🍽️', '🥣', '🥕', '🍌', '🍞', '🥚', '🥦', '🍎', '⭐'];
-
-const AMOUNT_PRESETS = ['kilka łyżek', 'pół porcji', 'cała porcja', 'mała porcja'];
 
 function nowDate(): Date {
   return new Date();
@@ -116,6 +117,17 @@ export default function AddMealScreen() {
       return;
     }
 
+    // Własny posiłek zostaje w „Własnych posiłkach”, żeby następnym razem
+    // był do wyboru. Sam wpis już jest zapisany — o błędzie tylko mówimy.
+    let ownMealSaved = true;
+    if (customNameTrimmed) {
+      try {
+        await saveOwnMeal(customNameTrimmed, customIcon);
+      } catch {
+        ownMealSaved = false;
+      }
+    }
+
     // Zaznaczone produkty dostają status „Dane”, żeby lista BLW się
     // zgadzała. `setDietStatus` przełącza status, więc pomijamy te, które
     // już są „Dane” — inaczej dodanie posiłku kasowało im ten status.
@@ -131,9 +143,13 @@ export default function AddMealScreen() {
     }
 
     setSaving(false);
-    Alert.alert('Zapisano posiłek', `Dodano: ${title}.`, [
-      { text: 'OK', onPress: () => router.back() },
-    ]);
+    Alert.alert(
+      'Zapisano posiłek',
+      ownMealSaved
+        ? `Dodano: ${title}.`
+        : `Dodano: ${title}. Nie udało się dopisać „${customNameTrimmed}” do Własnych posiłków — sprawdź internet i spróbuj przy następnym posiłku.`,
+      [{ text: 'OK', onPress: () => router.back() }]
+    );
   };
 
   return (
@@ -163,89 +179,73 @@ export default function AddMealScreen() {
         </View>
 
         {DIET_CATEGORIES.map((category) => {
+          const isOwnMeals = category.id === OWN_MEALS_CATEGORY_ID;
           const inCategory = items.filter(
             (item) => item.categoryId === category.id
           );
-          if (inCategory.length === 0) return null;
+          if (inCategory.length === 0 && !isOwnMeals) return null;
 
           return (
             <View key={category.id} style={styles.section}>
               <Text style={styles.sectionTitle}>
                 {category.icon} {category.name}
               </Text>
-              <View style={styles.grid}>
-                {inCategory.map((item) => {
-                  const isOn = Boolean(selected[item.id]);
-                  return (
-                    <Pressable
+              {inCategory.length > 0 ? (
+                <View style={styles.grid}>
+                  {inCategory.map((item) => (
+                    <ProductTile
                       key={item.id}
+                      item={item}
+                      selected={Boolean(selected[item.id])}
                       onPress={() => toggleItem(item)}
-                      style={[styles.chip, isOn && styles.chipOn]}
-                    >
-                      <Text style={styles.chipText}>
-                        {item.icon} {item.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                    />
+                  ))}
+                </View>
+              ) : null}
+
+              {isOwnMeals && !customMode ? (
+                <Pressable
+                  style={styles.addOwn}
+                  onPress={() => setCustomMode(true)}
+                >
+                  <Text style={styles.addOwnText}>＋ Dodaj własny posiłek</Text>
+                </Pressable>
+              ) : null}
+
+              {isOwnMeals && customMode ? (
+                <View>
+                  <FormField
+                    label="Nazwa posiłku"
+                    value={customName}
+                    onChangeText={setCustomName}
+                    placeholder="np. Kasza z masłem"
+                  />
+                  <View style={styles.iconRow}>
+                    {MEAL_ICONS.map((icon) => (
+                      <Pressable
+                        key={icon}
+                        style={[
+                          styles.iconChoice,
+                          customIcon === icon && styles.iconChoiceSelected,
+                        ]}
+                        onPress={() => setCustomIcon(icon)}
+                      >
+                        <Text style={styles.iconChoiceText}>{icon}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Text style={styles.ownHint}>
+                    Po zapisaniu posiłek zostanie tutaj i następnym razem
+                    wystarczy go zaznaczyć. Usuniesz go w „Dieta (BLW)”.
+                  </Text>
+                </View>
+              ) : null}
             </View>
           );
         })}
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>➕ Własny posiłek</Text>
-          {!customMode ? (
-            <Pressable
-              style={styles.chip}
-              onPress={() => setCustomMode(true)}
-            >
-              <Text style={styles.chipText}>✏️ Dodaj inny posiłek</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.customBox}>
-              <FormField
-                label="Nazwa posiłku"
-                value={customName}
-                onChangeText={setCustomName}
-                placeholder="np. Kasza z masłem"
-              />
-              <View style={styles.iconRow}>
-                {MEAL_ICONS.map((icon) => (
-                  <Pressable
-                    key={icon}
-                    style={[
-                      styles.iconChoice,
-                      customIcon === icon && styles.iconChoiceSelected,
-                    ]}
-                    onPress={() => setCustomIcon(icon)}
-                  >
-                    <Text style={styles.iconChoiceText}>{icon}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          )}
-        </View>
-
-        <Text style={styles.sectionTitle}>🍚 Ilość</Text>
-        <View style={styles.grid}>
-          {AMOUNT_PRESETS.map((preset) => (
-            <Pressable
-              key={preset}
-              style={[styles.chip, amount === preset && styles.chipOn]}
-              onPress={() => setAmount(preset)}
-            >
-              <Text style={styles.chipText}>{preset}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <FormField
-          label="Ilość (opcjonalnie)"
-          value={amount}
-          onChangeText={setAmount}
-          placeholder="np. 3 łyżki"
-        />
+        <Text style={styles.sectionTitle}>🍚 Ile zjadło (opcjonalnie)</Text>
+        <MealAmountField value={amount} onChange={setAmount} />
 
         <TimeField value={time} onChange={setTime} />
 
@@ -257,6 +257,37 @@ export default function AddMealScreen() {
         </View>
       </KeyboardAwareForm>
     </View>
+  );
+}
+
+/**
+ * Ikona i nazwa są osobnymi tekstami, a kafelek ma z góry znaną szerokość.
+ * Wcześniej „🥕 Marchew” było jednym tekstem w chipie dopasowanym do treści:
+ * gdy Android zmierzył go odrobinę za wąsko, nazwa przeskakiwała do drugiej
+ * linii, której nie było widać — zostawał sam obrazek.
+ */
+function ProductTile({
+  item,
+  selected,
+  onPress,
+}: {
+  item: DietItem;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[styles.tile, selected && styles.tileOn]}
+      accessibilityRole="checkbox"
+      accessibilityLabel={item.name}
+      accessibilityState={{ checked: selected }}
+    >
+      <Text style={styles.tileIcon}>{item.icon}</Text>
+      <Text style={[styles.tileName, selected && styles.tileNameOn]}>
+        {item.name}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -302,24 +333,60 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  chip: {
-    paddingHorizontal: 12,
+  tile: {
+    flexBasis: '30%',
+    flexGrow: 1,
+    maxWidth: '32%',
+    minHeight: 84,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
     paddingVertical: 10,
     borderRadius: 14,
     backgroundColor: Palette.card,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Palette.border,
   },
-  chipOn: {
+  tileOn: {
     backgroundColor: Palette.greenSoft,
     borderColor: Palette.green,
   },
-  chipText: {
-    fontSize: 14,
+  tileIcon: {
+    fontSize: 24,
+    lineHeight: 30,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  tileName: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '500',
+    textAlign: 'center',
     color: Palette.text,
   },
-  customBox: {
-    gap: 4,
+  tileNameOn: {
+    fontWeight: '700',
+    color: Palette.greenDark,
+  },
+  addOwn: {
+    marginTop: 8,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: Palette.green,
+  },
+  addOwnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
+    color: Palette.greenDark,
+  },
+  ownHint: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.textSecondary,
   },
   iconRow: {
     flexDirection: 'row',

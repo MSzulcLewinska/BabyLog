@@ -1,5 +1,10 @@
 import { Palette } from '@/constants/theme';
 import { formatDurationMinutes, minutesBetweenTimes } from '@/lib/dates';
+import {
+  SLEEP_ACTIVITY_ID,
+  timeOnDay,
+  WAKE_UP_ACTIVITY_ID,
+} from '@/lib/sleep';
 import type { LogEvent } from '@/lib/types';
 import {
   Pressable,
@@ -10,6 +15,8 @@ import {
 
 type EventTimelineProps = {
   events: LogEvent[];
+  /** Dzień, którego dotyczy lista — noc z poprzedniego dnia pokazuje pobudkę. */
+  dateKey?: string;
   emptyTitle?: string;
   emptyText?: string;
   onPressEvent?: (event: LogEvent) => void;
@@ -18,6 +25,7 @@ type EventTimelineProps = {
 
 export function EventTimeline({
   events,
+  dateKey,
   emptyTitle = 'Brak zapisanych zdarzeń',
   emptyText = 'Dodaj pierwsze karmienie',
   onPressEvent,
@@ -38,21 +46,33 @@ export function EventTimeline({
   return (
     <View style={styles.card}>
       {events.map((event, index) => {
+        const isSleep =
+          event.activityId === SLEEP_ACTIVITY_ID ||
+          event.activityId === WAKE_UP_ACTIVITY_ID;
         const row = (
           <>
-            <Text style={styles.time}>{event.time}</Text>
+            <Text style={styles.time}>
+              {dateKey ? timeOnDay(event, dateKey) : event.time}
+            </Text>
             <Text style={styles.icon}>{event.icon}</Text>
             <View style={styles.nameWrap}>
               <Text style={styles.name}>{event.title}</Text>
+              {isSleep && event.endTime && (
+                <Text style={styles.author}>
+                  {event.time} – {event.endTime}
+                </Text>
+              )}
               {event.author && (
                 <Text style={styles.author}>dodał(a): {event.author}</Text>
               )}
             </View>
             <Text style={styles.value}>
-              {event.activityId === 'sleep' && event.endTime
-                ? formatDurationMinutes(
-                    minutesBetweenTimes(event.time, event.endTime)
-                  )
+              {isSleep
+                ? event.endTime
+                  ? formatDurationMinutes(
+                      minutesBetweenTimes(event.time, event.endTime)
+                    )
+                  : 'trwa'
                 : event.amount && event.unit
                 ? `${event.amount} ${event.unit}`
                 : event.amount || ''}

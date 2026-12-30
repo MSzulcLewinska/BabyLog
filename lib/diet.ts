@@ -20,7 +20,11 @@ export type DietCategory = {
   icon: string;
 };
 
+/** Posiłki dodane przez rodzica przy zapisywaniu „Dodaj posiłek”. */
+export const OWN_MEALS_CATEGORY_ID = 'own-meals';
+
 export const DIET_CATEGORIES: DietCategory[] = [
+  { id: OWN_MEALS_CATEGORY_ID, name: 'Własne posiłki', icon: '🍲' },
   { id: 'vegetables', name: 'Warzywa', icon: '🥕' },
   { id: 'fruits', name: 'Owoce', icon: '🍎' },
   { id: 'grains', name: 'Zboża i kasze', icon: '🍚' },
@@ -126,7 +130,11 @@ export async function loadDiet(): Promise<DietItem[]> {
     const { data, error } = await getSupabase(session)
       .from('diet_items')
       .select('*')
-      .eq('child_id', session.childId);
+      .eq('child_id', session.childId)
+      // Stała kolejność — bez niej własne produkty przeskakiwały na liście
+      // po każdej zmianie statusu.
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true });
 
     if (error) throw error;
 
@@ -246,6 +254,34 @@ export async function addDietProduct(
     icon,
     custom: true,
     status: null,
+  });
+
+  notifyDataChanged();
+}
+
+/**
+ * Zapamiętuje własny posiłek w kategorii „Własne posiłki”, żeby następnym
+ * razem był do wyboru z listy. Ten sam posiłek (bez względu na wielkość
+ * liter) nie jest dodawany drugi raz.
+ */
+export async function saveOwnMeal(name: string, icon: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+
+  const wanted = trimmed.toLocaleLowerCase('pl-PL');
+  const existing = (await loadDiet()).find(
+    (item) =>
+      item.categoryId === OWN_MEALS_CATEGORY_ID &&
+      item.name.trim().toLocaleLowerCase('pl-PL') === wanted
+  );
+
+  await writeRemote({
+    id: existing?.id ?? newId(),
+    category_id: OWN_MEALS_CATEGORY_ID,
+    name: existing?.name ?? trimmed,
+    icon: existing?.icon ?? icon,
+    custom: true,
+    status: 'given',
   });
 
   notifyDataChanged();

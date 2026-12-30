@@ -3,6 +3,7 @@ import { BackHeader } from '@/components/back-header';
 import { FormField } from '@/components/form-field';
 import { DateField } from '@/components/date-field';
 import { FormHero } from '@/components/form-hero';
+import { MealAmountField } from '@/components/meal-amount-field';
 import { PrimaryButton } from '@/components/primary-button';
 import { TimeField } from '@/components/time-field';
 import { Palette } from '@/constants/theme';
@@ -80,6 +81,8 @@ export default function LogScreen() {
     dropKind?: string;
     eventId?: string;
     date?: string;
+    /** „sleep” — formularz otwarty z ekranu Sen, tam też wraca. */
+    from?: string;
   }>();
 
   const liveActivities = useLiveData(loadActivities);
@@ -150,7 +153,11 @@ export default function LogScreen() {
   // bierzemy wtedy z samego wpisu, a nie domyślnie „mleko”.
   const activityId = params.activityId || editingEvent?.activityId;
   const isTemperature = activityId === 'temperature';
-  const isSleep = activityId === 'sleep';
+  const isWakeUp = activityId === 'wake-up';
+  // Sen i przebudzenie mają godziny „Od – Do” zamiast ilości.
+  const isSleep = activityId === 'sleep' || isWakeUp;
+  // Trwający sen można poprawić (np. godzinę zaśnięcia) bez kończenia go.
+  const isOngoing = isSleep && Boolean(editingEvent) && !editingEvent?.endTime;
 
   const activity = useMemo(
     () =>
@@ -248,10 +255,12 @@ export default function LogScreen() {
       return;
     }
 
-    if (isSleep && !endTime) {
+    if (isSleep && !endTime && !isOngoing) {
       Alert.alert(
         'Podaj godzinę zakończenia',
-        'Wybierz, do której godziny dziecko spało.'
+        isWakeUp
+          ? 'Wybierz, do której godziny dziecko nie spało.'
+          : 'Wybierz, do której godziny dziecko spało.'
       );
       return;
     }
@@ -342,7 +351,7 @@ export default function LogScreen() {
         {
           text: 'OK',
           onPress: () =>
-            editingEvent
+            editingEvent || params.from === 'sleep'
               ? router.back()
               : router.navigate('/(tabs)' as Href),
         },
@@ -453,10 +462,17 @@ export default function LogScreen() {
             <View style={styles.sleepSection}>
               <TimeField label="Od" value={time} onChange={setTime} />
               <TimeField label="Do" value={endTime ?? time} onChange={setEndTime} />
+              {isOngoing && !endTime && (
+                <Text style={styles.ongoingHint}>
+                  {isWakeUp
+                    ? 'Przebudzenie trwa — „Do” ustaw dopiero, gdy dziecko zaśnie.'
+                    : 'Dziecko jeszcze śpi — „Do” ustaw dopiero po pobudce.'}
+                </Text>
+              )}
               {endTime && (
                 <View style={styles.sleepSummary}>
                   <Text style={styles.sleepSummaryText}>
-                    💤 Czas snu:{' '}
+                    {isWakeUp ? '👀 Czas przebudzenia:' : '💤 Czas snu:'}{' '}
                     {formatDurationMinutes(
                       minutesBetweenTimes(formatTime(time), formatTime(endTime))
                     )}
@@ -488,6 +504,13 @@ export default function LogScreen() {
                   );
                 })}
               </View>
+            </View>
+          )}
+
+          {kind === 'meal' && (
+            <View style={styles.sleepSection}>
+              <Text style={styles.feverLabel}>Ile zjadło (opcjonalnie)</Text>
+              <MealAmountField value={amount} onChange={setAmount} />
             </View>
           )}
 
@@ -732,6 +755,12 @@ const styles = StyleSheet.create({
   },
   sleepSection: {
     marginTop: 8,
+  },
+  ongoingHint: {
+    marginTop: 10,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.textSecondary,
   },
   sleepSummary: {
     backgroundColor: Palette.greenSoft,

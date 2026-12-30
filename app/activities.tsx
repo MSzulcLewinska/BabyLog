@@ -59,7 +59,12 @@ export default function ActivitiesScreen() {
               <View key={`${activity.id}-${index}`}>
                 <Pressable
                   style={[styles.row, isLast && styles.lastRow]}
-                  onPress={() =>
+                  onPress={() => {
+                    // Sen ma własny ekran z zegarem i przewidywaniem.
+                    if (activity.id === 'sleep') {
+                      router.push('/sleep' as Href);
+                      return;
+                    }
                     router.push({
                       pathname: '/log',
                       params: {
@@ -69,8 +74,8 @@ export default function ActivitiesScreen() {
                           ? { dropKind: activity.id }
                           : {}),
                       },
-                    } as Href)
-                  }
+                    } as Href);
+                  }}
                 >
                   <View
                     style={[

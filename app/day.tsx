@@ -4,7 +4,9 @@ import { PrimaryButton } from '@/components/primary-button';
 import { TemperatureChart } from '@/components/temperature-chart';
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
+import { useNowMinute } from '@/hooks/use-now';
 import { formatLongDate, parseDateKey, toDateKey } from '@/lib/dates';
+import { eventsForDay, timeOnDay } from '@/lib/sleep';
 import { loadEvents, loadPlans, removeEvent } from '@/lib/storage';
 import type { LogEvent, Plan } from '@/lib/types';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
@@ -37,19 +39,19 @@ export default function DayScreen() {
 
   const events = useLiveData(loadEvents);
   const plans = useLiveData(loadPlans);
+  const now = useNowMinute();
 
   const dayEvents = useMemo(() => {
     const dayPlans = (plans ?? [])
       .filter((plan) => plan.date === dateKey)
       .map(planToEvent);
 
-    const dayLogs = (events ?? [])
-      .filter((event) => event.date === dateKey);
+    const dayLogs = eventsForDay(events ?? [], dateKey, now);
 
     return [...dayLogs, ...dayPlans].sort((a, b) =>
-      b.time.localeCompare(a.time)
+      timeOnDay(b, dateKey).localeCompare(timeOnDay(a, dateKey))
     );
-  }, [events, plans, dateKey]);
+  }, [events, plans, dateKey, now]);
 
   const milkAmount = (events ?? [])
     .filter((event) => event.date === dateKey)
@@ -99,6 +101,7 @@ export default function DayScreen() {
 
           <EventTimeline
             events={dayEvents}
+            dateKey={dateKey}
             emptyTitle="Brak zdarzeń"
             emptyText="Ten dzień jest jeszcze pusty"
             onPressEvent={(event) => {
