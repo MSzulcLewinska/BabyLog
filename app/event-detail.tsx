@@ -81,9 +81,16 @@ export default function EventDetailScreen() {
       value: formatLongDate(parseDateKey(event.date)),
     });
   }
-  if (event.activityId === 'sleep' && event.endTime) {
+  if (
+    (event.activityId === 'sleep' || event.activityId === 'wake-up') &&
+    event.endTime
+  ) {
     detailRows.push({
-      label: 'Czas snu',
+      label: 'Godziny',
+      value: `${event.time} – ${event.endTime}`,
+    });
+    detailRows.push({
+      label: event.activityId === 'sleep' ? 'Czas snu' : 'Czas trwania',
       value: formatDurationMinutes(
         minutesBetweenTimes(event.time, event.endTime)
       ),

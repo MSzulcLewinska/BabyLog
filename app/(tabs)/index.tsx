@@ -1,11 +1,14 @@
 import { EventTimeline } from '@/components/event-timeline';
+import { SleepCard } from '@/components/sleep-card';
 import { Palette } from '@/constants/theme';
 import { useLiveData } from '@/hooks/use-live-data';
-import { useCurrentMinute } from '@/hooks/use-now';
+import { useLiveEvents } from '@/hooks/use-live-events';
+import { useCurrentMinute, useNowMinute } from '@/hooks/use-now';
 import { formatLongDate, parseDateKey } from '@/lib/dates';
 import { syncPlanNotifications } from '@/lib/notifications';
 import { describeReminder } from '@/lib/reminders';
-import { loadChild, loadEvents, loadPlans, removeEvent } from '@/lib/storage';
+import { eventsForDay, timeOnDay } from '@/lib/sleep';
+import { loadChild, loadPlans, removeEvent } from '@/lib/storage';
 import { router, type Href } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 import {
@@ -21,7 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const events = useLiveData(loadEvents);
+  const events = useLiveEvents();
   const child = useLiveData(loadChild);
   const livePlans = useLiveData(loadPlans);
 
@@ -34,6 +37,7 @@ export default function HomeScreen() {
   // Ekran żyje od uruchomienia aplikacji — data musi się odświeżać po
   // północy i po powrocie z tła, inaczej nowe wpisy trafiają do „jutra”.
   const { dateKey: todayKey, time: nowTime } = useCurrentMinute();
+  const now = useNowMinute();
 
   const upcomingPlans = useMemo(() => {
     return (livePlans ?? [])
@@ -46,9 +50,9 @@ export default function HomeScreen() {
       .slice(0, 3);
   }, [livePlans, todayKey, nowTime]);
 
-  const todayEvents = (events ?? [])
-    .filter((event) => event.date === todayKey)
-    .sort((a, b) => b.time.localeCompare(a.time));
+  const todayEvents = eventsForDay(events ?? [], todayKey, now).sort((a, b) =>
+    timeOnDay(b, todayKey).localeCompare(timeOnDay(a, todayKey))
+  );
 
   const milkAmount = todayEvents.reduce((sum, event) => {
     if (event.kind !== 'milk') return sum;
@@ -140,6 +144,14 @@ export default function HomeScreen() {
             />
           </View>
 
+          {events ? (
+            <SleepCard
+              events={events}
+              childName={child?.name}
+              birthDate={child?.birthDate}
+            />
+          ) : null}
+
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Dzisiaj</Text>
             <Text style={styles.sectionCount}>
@@ -149,6 +161,7 @@ export default function HomeScreen() {
 
           <EventTimeline
             events={todayEvents}
+            dateKey={todayKey}
             onPressEvent={(event) =>
               router.push(`/event-detail?id=${event.id}` as Href)
             }

@@ -97,6 +97,7 @@ function RootNavigator() {
         <Stack.Screen name="growth" />
         <Stack.Screen name="add-meal" />
         <Stack.Screen name="teething" />
+        <Stack.Screen name="sleep" />
         <Stack.Screen name="access-log" />
       </Stack>
       <StatusBar style="dark" />

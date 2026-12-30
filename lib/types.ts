@@ -16,6 +16,8 @@ export type LogEvent = {
   feverMedication?: 'ibuprofen' | 'paracetamol';
   endTime?: string;
   author?: string;
+  /** Kiedy wpis powstał (nadaje baza); nie jest wysyłane przy zapisie. */
+  createdAt?: string;
 };
 
 export type Activity = {

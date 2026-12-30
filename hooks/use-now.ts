@@ -65,3 +65,12 @@ export function useCurrentMinute(): { dateKey: string; time: string } {
   const [dateKey, time] = value.split(' ');
   return { dateKey, time };
 }
+
+function readMinuteStamp(): string {
+  return String(Math.floor(Date.now() / 60_000));
+}
+
+/** Początek bieżącej minuty w milisekundach — do liczenia „od” i „za ile”. */
+export function useNowMinute(): number {
+  return Number(useClockValue(readMinuteStamp)) * 60_000;
+}
