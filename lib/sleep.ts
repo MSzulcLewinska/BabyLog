@@ -499,6 +499,9 @@ function learnRhythm(
     const morning = minutesOfDay(night.end);
     if (morning < 4 * 60 + 30 || morning > 11 * 60) return;
     wakeSamples.push({ value: morning, weight: weightAt(night.end) });
+    // Pobudka też czegoś uczy, więc nowy dzień liczy się już od rana,
+    // a nie dopiero od pierwszej drzemki.
+    learnedDays.add(childDayKey(night.end));
 
     // Pełny dzień: znamy pobudkę i zaśnięcie na noc.
     const following = nights[index + 1];
