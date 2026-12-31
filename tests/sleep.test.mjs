@@ -325,3 +325,33 @@ test('za długo do nocy: podpowiada krótszą drzemkę', () => {
   const nap = plan.upcoming.at(-2);
   assert.ok((night.start - nap.end) / MIN <= 215 + 30, 'czuwanie przed nocą w normie');
 });
+
+test('nowy dzień dolicza się od porannej pobudki', () => {
+  const learned = (events, now) =>
+    buildSleepPlan(events, { birthDate: '2026-02-10', now }).rhythm.daysLearned;
+  const nap = entry(at(19, '13:00'), at(19, '14:10'));
+  const ongoing = entry(at(19, '20:00'), null);
+  const night = entry(at(19, '20:00'), at(20, '07:00'));
+
+  assert.equal(learned([nap], at(19, '15:00')), 1);
+  assert.equal(learned([nap, ongoing], at(19, '23:00')), 1, 'wieczór to ten sam dzień');
+  assert.equal(learned([nap, ongoing], at(20, '06:00')), 1, 'noc jeszcze trwa');
+  assert.equal(learned([nap, night], at(20, '07:05')), 2, 'pobudka zaczyna drugi dzień');
+
+  // Dzisiejsza drzemka nie liczy tego samego dnia drugi raz.
+  const todayNap = entry(at(20, '09:30'), at(20, '10:30'));
+  assert.equal(learned([nap, night, todayNap], at(20, '11:00')), 2);
+  // Pobudka w środku nocy to nie nowy dzień.
+  assert.equal(learned([nap, entry(at(19, '20:00'), at(20, '02:00'))], at(20, '02:10')), 1);
+});
+
+test('licznik rośnie o jeden każdego ranka, aż do pełnego poznania', () => {
+  const events = history({ days: 16, lastDay: 20, windows: [170, 190, 215], nap: 70 });
+  const seen = [];
+  for (let day = 5; day <= 20; day += 1) {
+    const now = at(day, '07:30');
+    const known = events.filter((e) => eventInterval(e, at(21, '00:00')).start < now);
+    seen.push(buildSleepPlan(known, { birthDate: '2026-02-10', now }).rhythm.daysLearned);
+  }
+  assert.deepEqual(seen, seen.map((_, i) => i + 2));
+});
